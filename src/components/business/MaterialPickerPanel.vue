@@ -3,9 +3,12 @@
 // 内部再左右分：
 //   左：分类树（大类 → 小类，顶部搜索框过滤节点，大类可展开/折叠）
 //   右：上部 = 该分类的参数筛选器；下部 = 物料结果列表
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { Search, Inbox, Folder, FolderOpen, Tag, ChevronRight } from 'lucide-vue-next'
-import { listMaterials, listCategories, getCategoryParams, buildCategoryTree } from '../../lib/db'
+import {
+  listMaterials, listMaterialsPage, countMaterials, countMaterialsByCategory,
+  listCategories, getCategoryParams, buildCategoryTree,
+} from '../../lib/db'
 import type { CategoryNode } from '../../lib/db'
 import type { MaterialRow, Category, CategoryParam } from '../../lib/types'
 import ParamFilterBar from '../form/ParamFilterBar.vue'
@@ -13,9 +16,26 @@ import ParamFilterBar from '../form/ParamFilterBar.vue'
 const props = defineProps<{ keyword?: string }>()
 const emit = defineEmits<{ pick: [m: MaterialRow] }>()
 
+/** 每页条数：默认只查 20 条，翻页再取 */
+const PAGE_SIZE = 20
+
 const kw = ref('')
-const allComps = ref<MaterialRow[]>([])
+/** 防抖后的关键词（真正传给后端） */
+const searchKw = ref('')
 const allCats = ref<Category[]>([])
+/** 全库物料总数（分类树「全部物料」徽标） */
+const totalAll = ref(0)
+/** 各分类物料数量（服务端聚合，避免为了计数把全库拉下来） */
+const catCounts = ref<Record<string, number>>({})
+
+// 结果分页（滚动加载：每页 20，累积追加）
+const rows = ref<MaterialRow[]>([])
+const total = ref(0)
+const loading = ref(false)
+/** 列表容器，用于监听滚动触底 */
+const listEl = ref<HTMLElement | null>(null)
+/** 选中分类下用于生成参数可选项的样本（仅按需拉取） */
+const catSamples = ref<MaterialRow[]>([])
 
 // 分类树
 const tree = computed<CategoryNode[]>(() => buildCategoryTree(allCats.value))
@@ -33,32 +53,36 @@ function clearParams() {
   for (const k of Object.keys(paramSel)) delete paramSel[k]
 }
 
-/** 单次拉取条数：在线存储（Supabase）单次查询有行数上限（默认 1000），必须分页拉全 */
-const LOAD_PAGE = 500
-
-/**
- * 拉全量物料：物料总数超过服务端单次上限时继续翻页，
- * 否则第 1000 条之后的物料不会进入本地候选集，关键词搜索会「查无此人」。
- */
-async function loadAllMaterials(): Promise<MaterialRow[]> {
-  const out: MaterialRow[] = []
-  for (let offset = 0; ; offset += LOAD_PAGE) {
-    const batch = await listMaterials({ limit: LOAD_PAGE, offset })
-    out.push(...batch)
-    if (batch.length < LOAD_PAGE) break
-  }
-  return out
-}
-
-async function loadData() {
+/** 分类树计数 + 全库总数（只查聚合，不拉明细） */
+async function loadMeta() {
   try {
-    if (!allComps.value.length) allComps.value = await loadAllMaterials()
-    if (!allCats.value.length) allCats.value = await listCategories()
+    const [cats, counts, all] = await Promise.all([
+      listCategories(), countMaterialsByCategory(), countMaterials(),
+    ])
+    allCats.value = cats
+    catCounts.value = counts
+    totalAll.value = all
   } catch { /* 静默 */ }
 }
-loadData()
+loadMeta()
 
-watch(() => props.keyword, v => { kw.value = v || '' }, { immediate: true })
+// 关键词防抖 300ms：避免每敲一个字都请求后端
+let kwTimer: ReturnType<typeof setTimeout> | null = null
+watch(kw, v => {
+  if (kwTimer) clearTimeout(kwTimer)
+  kwTimer = setTimeout(() => {
+    const next = v.trim()
+    if (next === searchKw.value) return
+    searchKw.value = next
+  }, 300)
+})
+onBeforeUnmount(() => { if (kwTimer) clearTimeout(kwTimer) })
+
+watch(() => props.keyword, v => {
+  const s = v || ''
+  kw.value = s
+  searchKw.value = s.trim()
+}, { immediate: true })
 
 /** 选中的分类（大类时代表含其下所有小类） */
 const selectedCat = computed(() => allCats.value.find(c => c.id === selectedCatId.value) || null)
@@ -74,6 +98,70 @@ const filterCatIds = computed<Set<string> | null>(() => {
   return ids
 })
 
+// ===== 服务端查询：关键词 / 分类 / 参数全部下推，分页取数 =====
+const queryOpts = computed(() => {
+  const opts: { search?: string; categoryId?: string; categoryIds?: string[]; params?: Record<string, string> } = {}
+  if (searchKw.value) opts.search = searchKw.value
+  const ids = filterCatIds.value
+  if (ids) {
+    if (selectedIsMajor.value) opts.categoryIds = [...ids]
+    else opts.categoryId = selectedCatId.value
+  }
+  const p: Record<string, string> = {}
+  for (const k of Object.keys(paramSel)) if (paramSel[k]) p[k] = paramSel[k]
+  if (Object.keys(p).length) opts.params = p
+  return opts
+})
+
+// 请求序号：快速切换筛选时只认最后一次响应，避免旧结果覆盖新结果
+let reqSeq = 0
+
+/** 是否还有下一页 */
+const hasMore = computed(() => rows.value.length < total.value)
+
+/**
+ * 取一页：reset=true 时从第一页重新查询（筛选变化），否则按已加载条数追加下一页。
+ * 页码由 rows.length / PAGE_SIZE 推出，避免单独维护 page 与追加逻辑不一致。
+ */
+async function fetchPage(reset: boolean) {
+  if (!reset && (loading.value || !hasMore.value)) return
+  const my = ++reqSeq
+  loading.value = true
+  const nextPage = reset ? 0 : Math.floor(rows.value.length / PAGE_SIZE)
+  try {
+    const res = await listMaterialsPage({ ...queryOpts.value, page: nextPage, pageSize: PAGE_SIZE })
+    if (my !== reqSeq) return
+    rows.value = reset ? res.rows : rows.value.concat(res.rows)
+    total.value = res.total
+    // 兜底：后端返回空页但总数还没到头时停止继续加载，避免死循环
+    if (!res.rows.length) total.value = rows.value.length
+    if (reset) nextTick(() => { if (listEl.value) listEl.value.scrollTop = 0 })
+    // 列表还没撑满可视区时（如大屏 / 少量结果），自动再补一页，保证「滚动加载」有内容可滚
+    nextTick(fillViewport)
+  } catch {
+    if (my === reqSeq && reset) { rows.value = []; total.value = 0 }
+  } finally {
+    if (my === reqSeq) loading.value = false
+  }
+}
+
+/** 内容不足一屏时继续加载下一页 */
+function fillViewport() {
+  const el = listEl.value
+  if (!el || loading.value || !hasMore.value) return
+  if (el.scrollHeight <= el.clientHeight + 1) void fetchPage(false)
+}
+
+/** 滚动到底部附近自动加载下一页 */
+function onListScroll() {
+  const el = listEl.value
+  if (!el || loading.value || !hasMore.value) return
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 80) void fetchPage(false)
+}
+
+// 关键词 / 分类 / 参数变化 → 重新从第一页查
+watch(queryOpts, () => { void fetchPage(true) }, { immediate: true, deep: true })
+
 // ===== 分类树过滤 =====
 /** 树节点 + 过滤后的子节点（搜索时按名称匹配，命中则保留并自动展开） */
 interface TreeNode {
@@ -84,7 +172,10 @@ interface TreeNode {
   count: number
 }
 
-const materialCountOf = (id: string) => allComps.value.filter(m => m.category_id === id).length
+/** 分类计数（服务端聚合；大类 = 自身 + 所有子小类） */
+const catCountOf = (id: string) => catCounts.value[id] || 0
+const majorCountOf = (node: CategoryNode) =>
+  catCountOf(node.cat.id) + node.children.reduce((sum, ch) => sum + catCountOf(ch.cat.id), 0)
 
 const filteredTree = computed<TreeNode[]>(() => {
   const k = treeKw.value.trim().toLowerCase()
@@ -95,7 +186,7 @@ const filteredTree = computed<TreeNode[]>(() => {
       id: ch.cat.id,
       name: ch.cat.name,
       children: [] as TreeNode[],
-      count: materialCountOf(ch.cat.id),
+      count: catCountOf(ch.cat.id),
     }))
     const majorHit = !k || majorName.toLowerCase().includes(k)
     const hitMinors = k ? minors.filter(m => m.name.toLowerCase().includes(k)) : minors
@@ -105,10 +196,7 @@ const filteredTree = computed<TreeNode[]>(() => {
       id: node.cat.id,
       name: majorName,
       children: majorHit ? minors : hitMinors,
-      count: node.cat.id ? allComps.value.filter(m => {
-        const ids = new Set([node.cat.id, ...node.children.map(c => c.cat.id)])
-        return ids.has(m.category_id || '')
-      }).length : 0,
+      count: majorCountOf(node),
     })
   }
   return out
@@ -138,8 +226,20 @@ async function selectCat(id: string) {
   selectedCatId.value = selectedCatId.value === id ? '' : id
   clearParams()
   activeCatParams.value = []
-  if (!selectedCatId.value) return
-  try { activeCatParams.value = await getCategoryParams(selectedCatId.value) } catch { /* 静默 */ }
+  catSamples.value = []
+  const catId = selectedCatId.value
+  if (!catId) return
+  // 分类参数模板 + 该分类样本（用于生成参数可选值，最多 1000 条）
+  const ids = filterCatIds.value
+  try {
+    const [cps, samples] = await Promise.all([
+      getCategoryParams(catId),
+      ids ? listMaterials({ categoryIds: [...ids], limit: 1000 }) : Promise.resolve([] as MaterialRow[]),
+    ])
+    if (selectedCatId.value !== catId) return
+    activeCatParams.value = cps
+    catSamples.value = samples
+  } catch { /* 静默 */ }
 }
 
 // ===== 参数筛选 =====
@@ -149,41 +249,16 @@ function onParamsChange(v: Record<string, string>) {
   Object.assign(paramSel, v)
 }
 
-/** 某参数的可选值：模板预设 ∪ 该分类下库存物料实际出现的值 */
+/** 某参数的可选值：模板预设 ∪ 该分类样本里实际出现的值 */
 function paramOptions(p: CategoryParam): string[] {
   const set = new Set<string>()
   for (const v of p.values || []) if (v != null && String(v) !== '') set.add(String(v))
-  const ids = filterCatIds.value
-  if (ids) {
-    for (const m of allComps.value) {
-      if (!ids.has(m.category_id || '')) continue
-      const v = m.params?.[p.key]
-      if (v != null && String(v) !== '') set.add(String(v))
-    }
+  for (const m of catSamples.value) {
+    const v = m.params?.[p.key]
+    if (v != null && String(v) !== '') set.add(String(v))
   }
   return [...set]
 }
-
-// ===== 结果列表 =====
-const cands = computed<MaterialRow[]>(() => {
-  let list = allComps.value
-  const ids = filterCatIds.value
-  if (ids) list = list.filter(m => ids.has(m.category_id || ''))
-  const keys = activeCatParams.value.map(p => p.key).filter(k => paramSel[k])
-  if (keys.length) {
-    list = list.filter(m => keys.every(k => String(m.params?.[k] ?? '') === paramSel[k]))
-  }
-  // 关键词按空格 / 逗号分词，任一词命中即返回（与后端 listMaterials 一致），
-  // 这样「商品编号 型号」这类组合关键词能分别命中编号或型号
-  const kws = kw.value.trim().toLowerCase().split(/[\s,，]+/).filter(Boolean)
-  if (kws.length) {
-    list = list.filter(c => {
-      const hay = `${c.name} ${c.model || ''} ${c.part_no || ''} ${c.brand || ''}`.toLowerCase()
-      return kws.some(w => hay.includes(w))
-    })
-  }
-  return list
-})
 
 function choose(c: MaterialRow) { emit('pick', c) }
 </script>
@@ -194,7 +269,7 @@ function choose(c: MaterialRow) { emit('pick', c) }
     <div class="cat-pane">
       <div class="pane-head">
         <span class="pane-title"><Folder :size="13" />分类</span>
-        <span class="pane-count">{{ allComps.length }} 项</span>
+        <span class="pane-count">{{ totalAll }} 项</span>
       </div>
       <div class="tree-search">
         <Search :size="13" class="s-ico" />
@@ -203,7 +278,7 @@ function choose(c: MaterialRow) { emit('pick', c) }
       <div class="tree-list">
         <button class="tree-node all" :class="{ on: !selectedCatId }" @click="selectCat('')">
           <span class="node-name">全部物料</span>
-          <span class="node-count">{{ allComps.length }}</span>
+          <span class="node-count">{{ totalAll }}</span>
         </button>
 
         <template v-for="major in filteredTree" :key="major.id">
@@ -257,18 +332,25 @@ function choose(c: MaterialRow) { emit('pick', c) }
         </p>
       </div>
 
-      <ul class="cand">
-        <li v-for="c in cands" :key="c.id" @click="choose(c)">
+      <ul ref="listEl" class="cand" @scroll.passive="onListScroll">
+        <li v-for="c in rows" :key="c.id" @click="choose(c)">
           <div class="cand-info">
             <strong>{{ c.name }}</strong>
             <small>{{ c.model || '—' }} · {{ c.package || '—' }}<template v-if="c.categories?.name"> · {{ c.categories.name }}</template></small>
           </div>
           <span class="mq" :class="{ low: c.qty <= (c.categories?.threshold ?? 5) }">库存 {{ c.qty }}</span>
         </li>
-        <li v-if="!cands.length" class="no">
+        <li v-if="loading" class="no">加载中…</li>
+        <li v-else-if="!rows.length" class="no">
           <Inbox :size="20" />无匹配候选
         </li>
       </ul>
+
+      <!-- 滚动加载：每页 20 条，筛选条件全部在服务端完成 -->
+      <div v-if="total > 0" class="list-foot">
+        <template v-if="rows.length >= total">已全部加载（共 {{ total }} 项）</template>
+        <template v-else>已显示 {{ rows.length }} / {{ total }} 项，继续滚动加载更多…</template>
+      </div>
     </div>
   </div>
 </template>
@@ -532,4 +614,14 @@ function choose(c: MaterialRow) { emit('pick', c) }
 }
 
 .mq.low { color: var(--c-danger); }
+
+/* ===== 滚动加载提示 ===== */
+.list-foot {
+  flex-shrink: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--c-border-hairline);
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  text-align: center;
+}
 </style>
