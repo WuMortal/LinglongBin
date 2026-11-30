@@ -1,23 +1,23 @@
 {
-  "version": "0.5.0",
-  "notes": "1. 移动端适配，仅支持安卓\r\n2. 订单导入优化\r\n3. 若干问题优化",
-  "pub_date": "2026-11-09T05:53:56.265Z",
+  "version": "0.6.0",
+  "notes": "1. BOM 优化\r\n2. 移动端功能优化\r\n3. 若干问题优化",
+  "pub_date": "2026-11-30T10:18:42.137Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUVRWd0cwTW9FWGJHTWNVaE96NEl2R2JDR1JQU3NGcWlVcURaTVZxZkt5TFJiUFY1bkt2cnZGeVQ1ZzNiQmQvOXVoUnRFeVhTUGxqdlZDRU1IMGx0akkvWE5ob0xpNVE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MjAzNjMxCWZpbGU6546y54+RQmluXzAuNS4wX3g2NF96aC1DTi5tc2kJdmVyc2lvbjowLjUuMAowS2RnMi9GUFFkbDE4VHVYUjlQUm5WeHZlZzBGRC8zemh4UFlDNCt3NlFjdG1SRjYrSmZjekhENDBZU1F5c1gxSXQ5cWlqbUdQUWZVSEk0a0RTbkhCQT09Cg==",
-      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.5.0/Bin_0.5.0_x64_zh-CN.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVROVRVUU82STJ6WThsVUxVVWVzR25hS0pLYVRXQmJMbVBZaDlNaDFFU1d1NVR4dTVqeTR0SXpOc0tXVUdpRUdQdWRYV3JCcVpXRFpQdG5QU3UxV2l0S01QcTV3SmFvUXdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDMzODM1CWZpbGU6546y54+RQmluXzAuNi4wX3g2NF96aC1DTi5tc2kJdmVyc2lvbjowLjYuMApUQ284UXpOcWJYaUFFQmFtM2lHNzVpdkdSQ0xYN2NCRnM4b0tQOGdQeXBnRk5vbFF0N1Q3KzZyMnN1T0RKUENkaUFuNHRNd1luRDIyaFNZYlZETmxCdz09Cg==",
+      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.6.0/Bin_0.6.0_x64_zh-CN.msi"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUVRWd0cwTW9FWFJ2Z05tOG8zYzZPTldlTndmMzlLcFhMajN4N25sVU9tdUY0UzI4cnJJcTFvMko3QlUyOXpneXRSbkRtcWIya1h6T2R5TGtBTER0ZFVENHVNUnk2THdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MjAzNjMxCWZpbGU6546y54+RQmluXzAuNS4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjUuMApiOGYzR1NmWWh6d3hacU9OTldNMmlRYUZkY3JrSjFEU2VDS2hHdDQ2cnFvTjVEZ3RYd0hOMitxNFlLYzd4NjZPNEFmWnRhNUU0YUU0L3JIUjlabW1EZz09Cg==",
-      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.5.0/Bin_0.5.0_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVROVRVUU82STJ6WTh1RnFuN0llNEhlcHNucEtmT3hjQ0lXUjFIeEYyREk3QjNNdnlmd3JHTWh4Vmh4enhyTUM3MWoxbHBrdHVMM3o1K2FNZVM3bzE5Q0czd0ZhN3pibEFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDMzODM1CWZpbGU6546y54+RQmluXzAuNi4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjYuMApQQXlYQnRUenliME5Kem92dDlhaEtGNWN6djdtWHA0NDdVUDJyYlpHdkQxNFoxR3R4K0ZqR1N5S2lxQnRxWjVHYnp5RW95UC8vbzRoWU9UZW8rd0pEQT09Cg==",
+      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.6.0/Bin_0.6.0_x64-setup.exe"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUVRWd0cwTW9FWGVmZmRIdUJoVERHbGRFVDJZVTFYM3ZweXJHVTFKaWtxSXUxaFF3SmJVV2oyOFRIRFJReldIbG1xcDFDZ1VaWHZNL013Y21oVW9SamhFWnBrbnZXK0E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MjAzMDQ5CWZpbGU6546y54+RQmluLmFwcC50YXIuZ3oJdmVyc2lvbjowLjUuMApZem1JckRiT3ZYa3VZMGx0b2Q0MzVBZTJMVGsyN2o4MEswcXdIZ25NZEUzdkJpSFBrQ0tMa0NKaC9UR3FvK1FpeEZrRTFDd09qMHMvdno3OFpOa05DZz09Cg==",
-      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.5.0/Bin_0.5.0_x64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVROVRVUU82STJ6WTVHanV0R1NOSWErcTFnVG9zWkF2ZjJEaE9WK04yWkR2Nlg5Yi9zMnFacW80K2JrQnpoTE04WkdzcHI3OG9icU40MmpRc1RwM3k5RFNiRnRuQ2xmcndrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDMzOTE4CWZpbGU6546y54+RQmluLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYuMAphUFl6d2xYNUJXdEkyaldGNzlJR3RkeGNvSFRJalFHdGlWRURKeG1xWkhtZFFFNFM1WlREdlMzOXoxQmNIaEYzQ3Roejh3M3lTbkFuc0VEVlcreXJEQT09Cg==",
+      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.6.0/Bin_0.6.0_x64.app.tar.gz"
     },
     "darwin-x86_64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUVRWd0cwTW9FWGVmZmRIdUJoVERHbGRFVDJZVTFYM3ZweXJHVTFKaWtxSXUxaFF3SmJVV2oyOFRIRFJReldIbG1xcDFDZ1VaWHZNL013Y21oVW9SamhFWnBrbnZXK0E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0MjAzMDQ5CWZpbGU6546y54+RQmluLmFwcC50YXIuZ3oJdmVyc2lvbjowLjUuMApZem1JckRiT3ZYa3VZMGx0b2Q0MzVBZTJMVGsyN2o4MEswcXdIZ25NZEUzdkJpSFBrQ0tMa0NKaC9UR3FvK1FpeEZrRTFDd09qMHMvdno3OFpOa05DZz09Cg==",
-      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.5.0/Bin_0.5.0_x64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVROVRVUU82STJ6WTVHanV0R1NOSWErcTFnVG9zWkF2ZjJEaE9WK04yWkR2Nlg5Yi9zMnFacW80K2JrQnpoTE04WkdzcHI3OG9icU40MmpRc1RwM3k5RFNiRnRuQ2xmcndrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDMzOTE4CWZpbGU6546y54+RQmluLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYuMAphUFl6d2xYNUJXdEkyaldGNzlJR3RkeGNvSFRJalFHdGlWRURKeG1xWkhtZFFFNFM1WlREdlMzOXoxQmNIaEYzQ3Roejh3M3lTbkFuc0VEVlcreXJEQT09Cg==",
+      "url": "https://gh-proxy.com/https://github.com/WuMortal/LinglongBin/releases/download/app-v0.6.0/Bin_0.6.0_x64.app.tar.gz"
     }
   }
 }
