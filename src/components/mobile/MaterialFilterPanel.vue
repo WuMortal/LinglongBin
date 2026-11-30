@@ -24,6 +24,14 @@
 
             <!-- 右：选项网格 -->
             <div class="opt-col">
+              <!-- 大类 / 小类搜索：分类太多时快速定位 -->
+              <div v-if="showSearch" class="opt-search">
+                <Search :size="13" class="os-ico" />
+                <input v-model="optKw" type="search" placeholder="搜索分类名称" />
+                <button v-if="optKw" type="button" class="os-clear" @click="optKw = ''">
+                  <X :size="12" style="display: inline-flex; flex-shrink: 0" />
+                </button>
+              </div>
               <!-- 库位（字典项） -->
               <div v-if="activeKey === 'loc'" class="opt-group">
                 <h4 class="g-title">库位</h4>
@@ -42,12 +50,13 @@
                 <h4 class="g-title">大类</h4>
                 <div class="opt-grid">
                   <button class="opt" :class="{ on: !localCatId }" @click="pickTop(null)">不限</button>
-                  <button v-for="n in tree" :key="n.cat.id" class="opt"
+                  <button v-for="n in topOptions" :key="n.cat.id" class="opt"
                     :class="{ on: localCatId === n.cat.id || activeTopId === n.cat.id }"
                     @click="pickTop(n.cat.id)">
                     {{ n.cat.name }}
                   </button>
                 </div>
+                <div v-if="!topOptions.length" class="g-empty">没有匹配的大类</div>
               </div>
 
               <!-- 小类 -->
@@ -55,12 +64,13 @@
                 <h4 class="g-title">小类</h4>
                 <div class="opt-grid">
                   <button class="opt" :class="{ on: localCatId === activeTopId }" @click="pickChild(activeTopId)">全部</button>
-                  <button v-for="c in children" :key="c.cat.id" class="opt"
+                  <button v-for="c in childOptions" :key="c.cat.id" class="opt"
                     :class="{ on: localCatId === c.cat.id }"
                     @click="pickChild(c.cat.id)">
                     {{ c.cat.name }}
                   </button>
                 </div>
+                <div v-if="!childOptions.length" class="g-empty">没有匹配的小类</div>
               </div>
 
               <!-- 扩展参数 -->
@@ -93,7 +103,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { X } from 'lucide-vue-next'
+import { Search, X } from 'lucide-vue-next'
 import { getCategoryParams, listMaterials, listDictItems } from '../../lib/db'
 import type { CategoryNode } from '../../lib/db'
 import type { CategoryParam, MaterialRow } from '../../lib/types'
@@ -135,6 +145,19 @@ const leafMats = ref<MaterialRow[]>([])
 
 /** 左侧当前激活项：'loc' | 'top' | 'children' | 参数 key */
 const activeKey = ref<string>('top')
+/** 大类 / 小类搜索关键词（分类多时快速定位） */
+const optKw = ref('')
+/** 分类页才显示搜索框 */
+const showSearch = computed(() => activeKey.value === 'top' || activeKey.value === 'children')
+
+const kw = computed(() => optKw.value.trim().toLowerCase())
+const topOptions = computed(() =>
+  kw.value ? props.tree.filter(n => n.cat.name.toLowerCase().includes(kw.value)) : props.tree)
+const childOptions = computed(() =>
+  kw.value ? children.value.filter(c => c.cat.name.toLowerCase().includes(kw.value)) : children.value)
+
+// 切换左侧属性时清空搜索，避免带着旧关键词看新列表
+watch(activeKey, () => { optKw.value = '' })
 
 interface NavItem { key: string; label: string; badge: boolean }
 
@@ -257,6 +280,7 @@ function apply() {
 /** 打开：把外部已选拷进草稿；若已是叶子则把参数模板补载好（左导航才能显示参数项） */
 watch(() => props.open, async (open) => {
   if (!open) return
+  optKw.value = ''
   localCatId.value = props.catId
   localParams.value = { ...props.params }
   localLocation.value = props.location ?? null
@@ -406,6 +430,58 @@ watch(() => props.open, async (open) => {
   min-width: 0;
   overflow-y: auto;
   padding: 14px 12px 20px;
+}
+
+/* ===== 大类 / 小类搜索（吸顶） ===== */
+.opt-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-bottom: 10px;
+  padding: 0 8px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  color: var(--c-text-3);
+}
+
+.opt-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--c-text);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  outline: none;
+}
+
+.opt-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.os-ico {
+  flex-shrink: 0;
+  color: var(--c-text-3);
+}
+
+.os-clear {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--c-glass);
+  color: var(--c-text-3);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .g-title {

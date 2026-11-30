@@ -27,27 +27,32 @@
         </div>
 
         <template v-else>
-          <article v-for="o in orders" :key="o.id" class="pcard" @click="open(o)">
-            <div class="p-head">
+          <article v-for="o in orders" :key="o.id" class="bcard" @click="open(o)">
+            <div class="b-head">
+              <span class="b-ico">
+                <ShoppingCart :size="18" style="display: inline-flex; flex-shrink: 0" />
+              </span>
               <h3>{{ o.name }}</h3>
               <span class="pill" :class="o.status === 'done' ? 'ok' : 'warn'">
                 {{ o.status === 'done' ? '已完成' : '采购中' }}
               </span>
+              <ChevronRight :size="16" class="b-arrow" style="display: inline-flex; flex-shrink: 0" />
             </div>
-            <p v-if="o.note" class="p-note">{{ o.note }}</p>
-            <div class="p-prog">
-              <span class="pg">待采 <b>{{ progOf(o).undone }}</b></span>
-              <span class="pg">已采 <b>{{ progOf(o).done }}</b></span>
-              <span class="pg total">共 {{ progOf(o).total }} 项</span>
-              <span class="p-time">{{ fmtDate(o.created_at) }}</span>
+            <p class="b-sub">
+              {{ fmtDate(o.created_at) }} · 共 {{ progOf(o).total }} 项<template v-if="o.note"> · {{ o.note }}</template>
+            </p>
+            <div class="b-stats">
+              <span class="s warn">待采 <b>{{ progOf(o).undone }}</b></span>
+              <span class="s ok">已采 <b>{{ progOf(o).done }}</b></span>
             </div>
-            <div class="p-ops">
-              <button v-if="o.status !== 'done'" class="op-done" :disabled="busyId === o.id"
+            <div class="b-ops">
+              <button v-if="o.status !== 'done'" class="op primary" :disabled="busyId === o.id"
                 @click.stop="complete(o)">
-                <span v-if="busyId === o.id" class="spinner-sm" />完成采购
+                <span v-if="busyId === o.id" class="spinner-sm" />
+                <Check v-else :size="14" style="display: inline-flex; flex-shrink: 0" />完成采购
               </button>
-              <button v-if="o.status !== 'done'" class="op-del" title="删除" @click.stop="askDelete(o)">
-                <Trash2 :size="15" style="display: inline-flex; flex-shrink: 0" />
+              <button v-if="o.status !== 'done'" class="op danger" @click.stop="askDelete(o)">
+                <Trash2 :size="14" style="display: inline-flex; flex-shrink: 0" />删除
               </button>
             </div>
           </article>
@@ -60,19 +65,21 @@
         </template>
 
         <div ref="sentinelEl" class="sentinel" />
-
-        <button class="fab" title="新建待采单" @click="goNew">
-          <Plus :size="22" style="display: inline-flex; flex-shrink: 0" />
-        </button>
       </div>
     </PullRefresh>
+
+    <!-- 新建待采单 FAB：必须放在 PullRefresh 外 —— 其内容层带 transform，
+         会把 position:fixed 变成相对该层定位，FAB 会跑到内容顶部 -->
+    <button class="fab" title="新建待采单" @click="goNew">
+      <Plus :size="22" style="display: inline-flex; flex-shrink: 0" />
+    </button>
   </SubPage>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { ShoppingCart, Plus, Trash2 } from 'lucide-vue-next'
+import { ShoppingCart, Plus, Trash2, ChevronRight, Check } from 'lucide-vue-next'
 import SubPage from '../../../components/mobile/SubPage.vue'
 import PullRefresh from '../../../components/mobile/PullRefresh.vue'
 import {
@@ -333,29 +340,39 @@ onBeforeUnmount(() => io?.disconnect())
   font-variant-numeric: tabular-nums;
 }
 
-.pcard {
+/* ===== 待采单卡片（与 BOM 项目卡片同一套视觉） ===== */
+.bcard {
   padding: 12px 14px;
   background: var(--c-surface);
   border: 1px solid var(--c-border);
   border-radius: var(--r-xl);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: background var(--motion-fast);
 }
 
-.pcard:active {
+.bcard:active {
   background: var(--c-surface-hover);
 }
 
-.p-head {
+.b-head {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.p-head h3 {
+.b-ico {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
+}
+
+.b-head h3 {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -364,6 +381,42 @@ onBeforeUnmount(() => io?.disconnect())
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.b-arrow {
+  flex-shrink: 0;
+  color: var(--c-text-3);
+}
+
+.b-sub {
+  margin: 4px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.b-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+}
+
+.b-stats b {
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.s.ok b {
+  color: var(--c-accent);
+}
+
+.s.warn b {
+  color: var(--c-warn, #ffb020);
 }
 
 .pill {
@@ -384,81 +437,46 @@ onBeforeUnmount(() => io?.disconnect())
   color: var(--c-accent);
 }
 
-.p-note {
-  margin: 4px 0 0;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.p-prog {
+.b-ops {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  flex-wrap: wrap;
-}
-
-.pg b {
-  color: var(--c-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.p-time {
-  margin-left: auto;
-}
-
-.p-ops {
-  display: flex;
-  align-items: center;
   gap: 8px;
   margin-top: 10px;
 }
 
-.op-done {
+.op {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border: none;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--c-border);
   border-radius: var(--r-md);
-  background: var(--c-primary);
-  color: #fff;
+  background: transparent;
+  color: var(--c-text-2);
   font-family: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: 500;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.op-done:disabled {
+.op.primary {
+  color: var(--c-primary);
+  font-weight: 600;
+}
+
+.op.danger {
+  margin-left: auto;
+  color: var(--c-danger);
+}
+
+.op:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
-.op-del {
-  margin-left: auto;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--c-text-3);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.op-del:active {
-  color: var(--c-danger);
-  border-color: var(--c-danger);
+.op:active {
+  background: var(--c-surface-hover);
 }
 
 .fab {
@@ -474,7 +492,7 @@ onBeforeUnmount(() => io?.disconnect())
   border-radius: 50%;
   background: var(--c-primary);
   color: #fff;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-lg);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--motion-fast);
@@ -492,11 +510,20 @@ onBeforeUnmount(() => io?.disconnect())
 }
 
 .empty {
+  flex: 1;
+  /* 撑满筛选栏以下的视口高度，让提示落在屏幕正中 */
+  min-height: calc(100vh - 220px);
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 40px 0;
   text-align: center;
+}
+
+.empty p {
+  max-width: 100%;
 }
 
 .empty-ico {

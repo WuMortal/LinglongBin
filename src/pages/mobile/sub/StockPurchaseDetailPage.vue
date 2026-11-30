@@ -1,6 +1,6 @@
 <template>
   <SubPage :title="mode === 'new' ? '新建待采单' : (readonly ? '待采单详情' : '编辑待采单')">
-    <div class="mpage">
+    <div ref="pageEl" class="mpage">
       <p v-if="error" class="error">{{ error }}</p>
 
       <!-- 基本信息 -->
@@ -15,8 +15,8 @@
       <!-- 明细 -->
       <div class="sec-head">
         <h3>采购明细（{{ rows.length }}）</h3>
-        <button v-if="!readonly" class="add-btn" @click="addRow">
-          <Plus :size="14" style="display: inline-flex; flex-shrink: 0" />添加一行
+        <button v-if="!readonly" class="add-btn" @click="openPicker(null)">
+          <Plus :size="14" style="display: inline-flex; flex-shrink: 0" />添加物料
         </button>
       </div>
 
@@ -26,49 +26,65 @@
         <article v-for="r in rows" :key="r.key" class="icard">
           <div class="i-head">
             <div class="i-name">
-              <h4>{{ r.name || '未选择物料' }}</h4>
-              <p v-if="r.model">{{ r.model }}</p>
+              <button v-if="r.material_id" type="button" class="i-title" @click="detailId = r.material_id">
+                {{ r.name }}
+              </button>
+              <h4 v-else>{{ r.name || '未选择物料' }}</h4>
+              <p class="i-sub">
+                <span v-if="r.category" class="i-cat">{{ r.category }}</span>
+                <span v-if="r.material_id" class="i-pill" :class="lackOf(r) > 0 ? 'warn' : 'ok'">
+                  {{ lackOf(r) > 0 ? `缺 ${lackOf(r)}` : '库存充足' }}
+                </span>
+              </p>
             </div>
-            <button class="i-done" :class="{ on: r.done }" :disabled="readonly" @click="toggleDone(r)">
-              {{ r.done ? '已采购' : '待采购' }}
-            </button>
-          </div>
-
-          <div class="i-grid">
-            <label class="i-field">
-              <span>需求数量</span>
-              <input v-model.number="r.qty" type="number" inputmode="numeric" min="1" :readonly="readonly" />
-            </label>
-            <label class="i-field">
-              <span>缺料</span>
-              <input :value="lackOf(r)" readonly class="ro" />
-            </label>
-            <label class="i-field wide">
-              <span>备注</span>
-              <input v-model="r.note" :readonly="readonly" placeholder="位号 / 来源" />
-            </label>
-          </div>
-
-          <div class="i-foot">
-            <button v-if="!readonly" class="i-pick" @click="openPicker(r.key)">
+            <button v-if="!readonly" class="i-bind" @click="openPicker(r.key)">
               <Search :size="13" style="display: inline-flex; flex-shrink: 0" />
-              {{ r.material_id ? '更换物料' : '选择物料' }}
+              {{ r.material_id ? '更换' : '匹配物料' }}
             </button>
+          </div>
+
+          <dl v-if="r.material_id" class="i-attrs">
+            <div><dt>型号</dt><dd>{{ r.model || '—' }}</dd></div>
+            <div><dt>封装</dt><dd>{{ r.pkg || '—' }}</dd></div>
+            <div><dt>品牌</dt><dd>{{ r.brand || '—' }}</dd></div>
+            <div><dt>商品编号</dt><dd class="mono">{{ r.part_no || '—' }}</dd></div>
+          </dl>
+
+          <div class="i-qty">
+            <div class="i-field">
+              <span>数量</span>
+              <NumberStepper v-model="r.qty" :min="1" />
+            </div>
+            <div class="i-field">
+              <span>当前库存</span>
+              <div class="stock-box" :class="{ bad: lackOf(r) > 0 }">
+                {{ r.material_id ? (r.stock_qty ?? 0) : '—' }}
+              </div>
+            </div>
             <button v-if="!readonly" class="i-del" @click="removeRow(r)">
               <Trash2 :size="14" style="display: inline-flex; flex-shrink: 0" />删除
+            </button>
+          </div>
+
+          <div class="i-note">
+            <input v-model="r.note" :readonly="readonly" placeholder="备注：位号 / 来源" />
+            <button class="i-done" :class="{ on: r.done }" :disabled="readonly" @click="toggleDone(r)">
+              {{ r.done ? '已采购' : '待采购' }}
             </button>
           </div>
         </article>
 
         <div v-if="!rows.length" class="empty">
-          <p>还没有明细，点「添加一行」开始</p>
+          <p>还没有明细，点「添加物料」开始</p>
         </div>
       </template>
     </div>
 
-    <!-- 底部操作栏 -->
+    <!-- 底部操作栏（新建态与 BOM 一致：取消 + 主色保存） -->
     <div class="footbar">
-      <button v-if="!readonly" class="fb-btn ghost" :disabled="saving" @click="save">
+      <button v-if="!readonly" class="fb-btn ghost" @click="router.back()">取消</button>
+      <button v-if="!readonly" class="fb-btn" :class="mode === 'new' ? 'primary' : 'ghost'" :disabled="saving"
+        @click="save">
         <span v-if="saving" class="spinner-sm" />{{ saving ? '保存中…' : '保存' }}
       </button>
       <button v-if="mode !== 'new' && !readonly" class="fb-btn primary" :disabled="completing" @click="complete">
@@ -77,28 +93,46 @@
       <button v-if="mode !== 'new' && !readonly" class="fb-btn danger" @click="askDelete">删除</button>
     </div>
 
-    <!-- 选择物料（复用桌面三源选择器，移动端禁掉立创） -->
-    <MaterialBindDialog v-model="pickerOpen" desc="选择要采购的物料" :allow-lcsc="false" :categories="cats"
-      @select="onPick" />
+    <!-- 选择物料：与 BOM 同款移动端搜索抽屉 -->
+    <MaterialPickerSheet v-model:open="pickerOpen" @select="onPick" />
+
+    <!-- 物料详情：点击物料名称弹出只读抽屉（与 BOM / 扫码入库同款） -->
+    <Teleport to="body">
+      <Transition name="detail">
+        <div v-if="detailId" class="detail-mask" @click="detailId = null">
+          <div class="detail-sheet" @click.stop>
+            <div class="sheet-head">
+              <span class="grab" />
+              <button class="sheet-x" type="button" @click="detailId = null">
+                <X :size="18" style="display: inline-flex; flex-shrink: 0" />
+              </button>
+            </div>
+            <MaterialDetail :id="detailId" readonly @close="detailId = null" />
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </SubPage>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, Search, Trash2 } from 'lucide-vue-next'
+import { Plus, Search, Trash2, X } from 'lucide-vue-next'
 import SubPage from '../../../components/mobile/SubPage.vue'
-import MaterialBindDialog from '../../../components/business/MaterialBindDialog.vue'
+import NumberStepper from '../../../components/mobile/NumberStepper.vue'
+import MaterialPickerSheet from '../../../components/mobile/MaterialPickerSheet.vue'
+import MaterialDetail from '../MaterialDetail.vue'
 import {
   createPurchaseOrder, updatePurchaseOrder, deletePurchaseOrder,
   createPurchaseItems, listPurchaseItems, updatePurchaseItem, deletePurchaseItem,
-  listCategories, getOwnerId, stockInOrder,
+  getOwnerId, stockInOrder,
 } from '../../../lib/db'
 import { withAuthRetry } from '../../../lib/authRetry'
 import { confirm } from '../../../composables/confirm'
 import { useToast } from '../../../composables/toast'
 import { useStockData } from '../../../composables/useStockData'
-import type { Category, MaterialRow, PurchaseItem } from '../../../lib/types'
+import type { MaterialRow, PurchaseItem } from '../../../lib/types'
 
 /**
  * 移动端待采单详情 / 新建 / 查看（三态由路由决定）：
@@ -120,6 +154,10 @@ interface DraftRow {
   material_id: string | null
   name: string
   model: string | null
+  category: string
+  pkg: string | null
+  brand: string | null
+  part_no: string | null
   qty: number
   note: string
   done: boolean
@@ -133,7 +171,6 @@ const readonly = ref(false)
 const name = ref('')
 const note = ref('')
 const rows = ref<DraftRow[]>([])
-const cats = ref<Category[]>([])
 const loading = ref(false)
 const saving = ref(false)
 const completing = ref(false)
@@ -141,15 +178,56 @@ const error = ref('')
 
 const pickerOpen = ref(false)
 const pickKey = ref<string | null>(null)
+/** 查看物料详情的物料 id（null = 抽屉关闭） */
+const detailId = ref<string | null>(null)
 
 let seed = 0
 function newRow(): DraftRow {
   return {
     key: `r${Date.now()}_${seed++}`,
-    material_id: null, name: '', model: null, qty: 1, note: '', done: false, stock_qty: null,
+    material_id: null, name: '', model: null, category: '', pkg: null, brand: null, part_no: null,
+    qty: 1, note: '', done: false, stock_qty: null,
   }
 }
-function addRow() { rows.value.push(newRow()) }
+
+/** 选物料：null = 新增一行（选完直接追加），否则替换该行物料（与 BOM 编辑同款交互） */
+function openPicker(key: string | null) {
+  pickKey.value = key
+  pickerOpen.value = true
+}
+
+function onPick(m: MaterialRow) {
+  if (!m?.id) return
+  const fill = (r: DraftRow) => {
+    r.material_id = m.id
+    r.name = m.name
+    r.model = m.model ?? null
+    r.stock_qty = m.qty
+    r.category = m.categories?.name ?? ''
+    r.pkg = m.package ?? null
+    r.brand = m.brand ?? null
+    r.part_no = m.part_no ?? null
+  }
+  const target = rows.value.find(x => x.key === pickKey.value)
+  if (target) fill(target)
+  else {
+    const r = newRow()
+    fill(r)
+    rows.value.push(r)
+    // 新增卡在列表末尾，等渲染完成后滚到底部，直接看到刚加的项
+    void nextTick(scrollToBottom)
+  }
+  pickerOpen.value = false
+  pickKey.value = null
+}
+
+/** 页面滚动容器是 MobileShell 的 .content */
+const pageEl = ref<HTMLElement | null>(null)
+function scrollToBottom() {
+  const scroller = pageEl.value?.closest('.content') as HTMLElement | null
+  if (scroller) scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+  else window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })
+}
 
 function lackOf(r: DraftRow) {
   const stock = r.stock_qty ?? 0
@@ -163,6 +241,10 @@ function fromItem(it: PurchaseItem): DraftRow {
     material_id: it.material_id,
     name: it.name,
     model: it.model,
+    category: '',
+    pkg: null,
+    brand: null,
+    part_no: null,
     qty: it.qty,
     note: it.note || '',
     done: !!it.done,
@@ -172,13 +254,12 @@ function fromItem(it: PurchaseItem): DraftRow {
 
 async function load() {
   const id = orderId.value
-  if (!id) { rows.value = [newRow()]; return }
+  if (!id) { rows.value = []; return }
   loading.value = true
   error.value = ''
   try {
     const items = await withAuthRetry(() => listPurchaseItems(id))
     rows.value = items.map(fromItem)
-    if (!rows.value.length) rows.value = [newRow()]
   } catch (e: unknown) {
     error.value = '加载失败：' + ((e as Error).message || e)
   } finally {
@@ -217,24 +298,6 @@ async function removeRow(r: DraftRow) {
     catch (e: unknown) { toast.error('删除失败：' + ((e as Error).message || e)); return }
   }
   rows.value = rows.value.filter(x => x.key !== r.key)
-}
-
-function openPicker(key: string) {
-  pickKey.value = key
-  pickerOpen.value = true
-}
-
-function onPick(p: { kind: 'material' | 'lcsc' | 'draft'; item?: MaterialRow | unknown; draft?: unknown }) {
-  const m = p.item as MaterialRow
-  const r = rows.value.find(x => x.key === pickKey.value)
-  if (r && m?.id) {
-    r.material_id = m.id
-    r.name = m.name
-    r.model = m.model ?? null
-    r.stock_qty = m.qty
-  }
-  pickerOpen.value = false
-  pickKey.value = null
 }
 
 async function save() {
@@ -355,7 +418,6 @@ async function askDelete() {
 }
 
 onMounted(async () => {
-  try { cats.value = await listCategories() } catch { /* 静默 */ }
   loadOrder()
   await load()
 })
@@ -474,15 +536,184 @@ onMounted(async () => {
   text-overflow: ellipsis;
 }
 
-.i-name p {
-  margin: 2px 0 0;
+/* 已选物料名可点击查看详情 */
+.i-title {
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--c-text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 名称下方的「小类 + 状态」行，对齐 BOM 明细卡 */
+.i-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0;
+  min-width: 0;
   font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
+.i-cat {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.i-pill {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.i-pill.ok {
+  background: rgba(52, 218, 191, 0.12);
+  color: var(--c-accent);
+}
+
+.i-pill.warn {
+  background: rgba(255, 176, 32, 0.14);
+  color: var(--c-warn, #ffb020);
+}
+
+.i-bind {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-primary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 物料属性：与 PC / BOM 明细列对齐 */
+.i-attrs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--c-border-hairline);
+}
+
+.i-attrs > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.i-attrs dt {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+}
+
+.i-attrs dd {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 数量 / 库存：标签与控件同行，删除按钮靠右 */
+.i-qty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.i-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.i-field > span {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  color: var(--c-text-3);
+  white-space: nowrap;
+}
+
+.stock-box {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-bg-2);
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-box.bad {
+  border-color: rgba(255, 92, 114, 0.5);
+  color: var(--c-danger);
+}
+
+/* 备注 + 采购状态 */
+.i-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.i-note input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-glass);
+  color: var(--c-text);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+}
+
+.i-note input:focus {
+  outline: none;
+  border-color: var(--c-primary);
+}
+
 .i-done {
   flex-shrink: 0;
-  height: 28px;
+  height: 30px;
   padding: 0 12px;
   border: 1px solid var(--c-border);
   border-radius: 999px;
@@ -501,78 +732,22 @@ onMounted(async () => {
   color: var(--c-accent);
 }
 
-.i-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.i-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.i-field.wide {
-  grid-column: 1 / -1;
-}
-
-.i-field span {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.i-field input {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
-  background: var(--c-glass);
-  color: var(--c-text);
-  font-family: inherit;
-  font-size: var(--fs-sm);
-}
-
-.i-field input:focus {
-  outline: none;
-  border-color: var(--c-primary);
-}
-
-.i-field input.ro {
-  background: var(--c-bg-2);
-  color: var(--c-text-3);
-}
-
-.i-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.i-pick,
 .i-del {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  margin-left: auto;
   border: 1px solid var(--c-border);
   border-radius: var(--r-md);
   background: var(--c-surface);
-  color: var(--c-text-2);
+  color: var(--c-danger);
   font-family: inherit;
   font-size: var(--fs-xs);
   font-weight: 500;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-
-.i-del {
-  margin-left: auto;
-  color: var(--c-danger);
 }
 
 /* 底部操作栏 */
@@ -625,6 +800,98 @@ onMounted(async () => {
   border: 1px solid var(--c-danger);
   background: transparent;
   color: var(--c-danger);
+}
+
+/* 物料详情抽屉（与 BOM 编辑页同款） */
+.detail-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.detail-sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-elevated);
+  border-radius: var(--r-2xl) var(--r-2xl) 0 0;
+  border-top: 1px solid var(--c-border-hairline);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  padding: 0px 6px;
+}
+
+.sheet-head {
+  position: relative;
+  flex-shrink: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--c-border-strong);
+}
+
+.sheet-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--c-text-3);
+  border-radius: var(--r-sm);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+
+.sheet-x:active {
+  background: var(--c-glass);
+  color: var(--c-text);
+}
+
+.detail-sheet :deep(.mpage) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.detail-enter-active,
+.detail-leave-active {
+  transition: opacity 200ms ease;
+}
+
+.detail-enter-active .detail-sheet,
+.detail-leave-active .detail-sheet {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.detail-enter-from,
+.detail-leave-to {
+  opacity: 0;
+}
+
+.detail-enter-from .detail-sheet,
+.detail-leave-to .detail-sheet {
+  transform: translateY(100%);
 }
 
 .fb-btn:disabled {

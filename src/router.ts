@@ -113,6 +113,8 @@ export const mobileRoutes: RouteRecordRaw[] = [
   { path: '/m/stock/take', name: 'm-stock-take', component: () => import('./pages/mobile/sub/StockTakePage.vue'), meta: { bare: true, activeMenu: '/m/home' } },
   { path: '/m/stock/take/new', name: 'm-stock-take-new', component: () => import('./pages/mobile/sub/StockTakeNewPage.vue'), meta: { bare: true, activeMenu: '/m/home' } },
   { path: '/m/bom', name: 'm-bom', component: () => import('./pages/mobile/sub/BomPage.vue'), meta: { bare: true, activeMenu: '/m/home' } },
+  { path: '/m/bom/new', name: 'm-bom-new', component: () => import('./pages/mobile/sub/BomEditPage.vue'), meta: { bare: true, activeMenu: '/m/home' } },
+  { path: '/m/bom/:id', name: 'm-bom-edit', component: () => import('./pages/mobile/sub/BomEditPage.vue'), meta: { bare: true, activeMenu: '/m/home' } },
 ]
 
 // Tauri / 移动端 webview 用 hash 路由更稳，避免深链 404

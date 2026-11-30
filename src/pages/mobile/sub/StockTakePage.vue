@@ -16,24 +16,28 @@
         </div>
 
         <template v-else>
-          <article v-for="t in takes" :key="t.id" class="tcard" @click="openView(t)">
-            <div class="t-main">
+          <article v-for="t in takes" :key="t.id" class="bcard" @click="openView(t)">
+            <div class="b-head">
+              <span class="b-ico">
+                <ClipboardCheck :size="18" style="display: inline-flex; flex-shrink: 0" />
+              </span>
               <h3>{{ t.name }}</h3>
-              <p class="t-sub">{{ fmtFull(t.created_at) }} · {{ t.item_count ?? 0 }} 项</p>
+              <ChevronRight :size="16" class="b-arrow" style="display: inline-flex; flex-shrink: 0" />
             </div>
-            <div class="t-right">
-              <span class="t-diff" :class="diffClass(t)">{{ diffText(t) }}</span>
-              <button class="t-del" title="删除" @click.stop="askDelete(t)">
-                <Trash2 :size="15" style="display: inline-flex; flex-shrink: 0" />
+            <p class="b-sub">{{ fmtFull(t.created_at) }} · 共 {{ t.item_count ?? 0 }} 项</p>
+            <div class="b-stats">
+              <span class="s" :class="statClass(t)">差异 <b>{{ diffText(t) }}</b></span>
+            </div>
+            <div class="b-ops">
+              <button class="op" @click.stop="openView(t)">
+                <Eye :size="14" style="display: inline-flex; flex-shrink: 0" />查看明细
+              </button>
+              <button class="op danger" @click.stop="askDelete(t)">
+                <Trash2 :size="14" style="display: inline-flex; flex-shrink: 0" />删除
               </button>
             </div>
           </article>
         </template>
-
-        <!-- 新建盘点 FAB（浮在 tabbar 上方） -->
-        <button class="fab" title="新建盘点" @click="goNew">
-          <Plus :size="22" style="display: inline-flex; flex-shrink: 0" />
-        </button>
 
         <!-- 盘点明细（底部弹层，替代桌面居中弹窗） -->
         <BottomSheet :open="viewOpen" :title="view?.take.name || ''" tall @close="viewOpen = false">
@@ -55,13 +59,19 @@
         </BottomSheet>
       </div>
     </PullRefresh>
+
+    <!-- 新建盘点 FAB：必须放在 PullRefresh 外 —— 其内容层带 transform，
+         会把 position:fixed 变成相对该层定位，FAB 会跑到内容顶部 -->
+    <button class="fab" title="新建盘点" @click="goNew">
+      <Plus :size="22" style="display: inline-flex; flex-shrink: 0" />
+    </button>
   </SubPage>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ClipboardCheck, Plus, Trash2 } from 'lucide-vue-next'
+import { ClipboardCheck, Plus, Trash2, ChevronRight, Eye } from 'lucide-vue-next'
 import SubPage from '../../../components/mobile/SubPage.vue'
 import PullRefresh from '../../../components/mobile/PullRefresh.vue'
 import BottomSheet from '../../../components/mobile/BottomSheet.vue'
@@ -99,9 +109,10 @@ function diffText(t: StockTake) {
   if (!n) return '无差异'
   return n > 0 ? `盘盈 +${n}` : `盘亏 ${n}`
 }
-function diffClass(t: StockTake) {
+/** 卡片统计项配色：盘盈=绿、盘亏=红、无差异=中性 */
+function statClass(t: StockTake) {
   const n = t.diff_count ?? 0
-  return { plus: n > 0, minus: n < 0 }
+  return n > 0 ? 'ok' : n < 0 ? 'bad' : ''
 }
 
 async function load() {
@@ -156,34 +167,43 @@ onMounted(load)
   flex-direction: column;
   gap: 10px;
   min-height: 100%;
-  padding-top: 12px;
 }
 
-.tcard {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* ===== 盘点卡片（与 BOM 项目卡片同一套视觉） ===== */
+.bcard {
   padding: 12px 14px;
   background: var(--c-surface);
   border: 1px solid var(--c-border);
   border-radius: var(--r-xl);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: background var(--motion-fast);
 }
 
-.tcard:active {
+.bcard:active {
   background: var(--c-surface-hover);
 }
 
-.t-main {
-  flex: 1;
-  min-width: 0;
+.b-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.t-main h3 {
+.b-ico {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
+}
+
+.b-head h3 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--fs-md);
   font-weight: 600;
@@ -192,49 +212,72 @@ onMounted(load)
   text-overflow: ellipsis;
 }
 
-.t-sub {
-  margin: 3px 0 0;
+.b-arrow {
+  flex-shrink: 0;
+  color: var(--c-text-3);
+}
+
+.b-sub {
+  margin: 4px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.b-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
   font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
-.t-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
+.b-stats b {
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
 }
 
-.t-diff {
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  color: var(--c-text-3);
-}
-
-.t-diff.plus {
+.s.ok b {
   color: var(--c-accent);
 }
 
-.t-diff.minus {
+.s.bad b {
   color: var(--c-danger);
 }
 
-.t-del {
-  width: 32px;
+.b-ops {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.op {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 32px;
-  display: grid;
-  place-items: center;
+  padding: 0 12px;
   border: 1px solid var(--c-border);
   border-radius: var(--r-md);
   background: transparent;
-  color: var(--c-text-3);
+  color: var(--c-text-2);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.t-del:active {
+.op.danger {
+  margin-left: auto;
   color: var(--c-danger);
-  border-color: var(--c-danger);
+}
+
+.op:active {
+  background: var(--c-surface-hover);
 }
 
 /* FAB */
@@ -251,7 +294,7 @@ onMounted(load)
   border-radius: 50%;
   background: var(--c-primary);
   color: #fff;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-lg);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--motion-fast);
@@ -347,11 +390,20 @@ onMounted(load)
 }
 
 .empty {
+  flex: 1;
+  /* 撑满标题栏以下的视口高度，让提示落在屏幕正中 */
+  min-height: calc(100vh - 180px);
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 40px 0;
   text-align: center;
+}
+
+.empty p {
+  max-width: 100%;
 }
 
 .empty-ico {

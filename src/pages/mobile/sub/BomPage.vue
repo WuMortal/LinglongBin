@@ -38,6 +38,9 @@
               <button class="op" @click.stop="openRecords(p)">
                 <History :size="14" style="display: inline-flex; flex-shrink: 0" />领料记录
               </button>
+              <button class="op edit" @click.stop="editProject(p)">
+                <Pencil :size="14" style="display: inline-flex; flex-shrink: 0" />编辑
+              </button>
               <button class="op danger" @click.stop="askDelete(p)">
                 <Trash2 :size="14" style="display: inline-flex; flex-shrink: 0" />删除
               </button>
@@ -50,7 +53,7 @@
 
     <!-- 新建 BOM FAB：必须放在 PullRefresh 外 —— 其内容层带 transform，
          会把 position:fixed 变成相对该层定位，FAB 会跑到内容顶部且阴影错乱 -->
-    <button class="fab" title="新建 BOM" @click="openCreate">
+    <button class="fab" title="新建 BOM" @click="router.push('/m/bom/new')">
       <Plus :size="22" style="display: inline-flex; flex-shrink: 0" />
     </button>
 
@@ -128,82 +131,32 @@
       <p v-else class="r-empty">暂无领料记录</p>
     </BottomSheet>
 
-    <!-- ===== 新建空白 BOM：名称 + 逐行选物料（对应桌面编辑抽屉） ===== -->
-    <BottomSheet :open="createOpen" tall title="新建 BOM" @close="closeCreate">
-      <div class="c-field">
-        <label>名称<span class="req">*</span></label>
-        <input v-model="createName" placeholder="如：主控板 V2" maxlength="60" />
-      </div>
-      <ul class="c-list">
-        <li v-for="r in createRows" :key="r.key">
-          <button class="c-pick" :class="{ empty: !r.material }" @click="pickForRow(r)">
-            <Search v-if="!r.material" :size="14" style="display: inline-flex; flex-shrink: 0" />
-            <span class="c-pick-txt">
-              {{ r.material ? r.material.name : '选择物料' }}
-              <small v-if="r.material?.model" class="mono">{{ r.material.model }}</small>
-            </span>
-          </button>
-          <span class="c-stock" :class="{ bad: r.material != null && r.qty > r.material.qty }">
-            库存 {{ r.material ? r.material.qty : '-' }}
-          </span>
-          <NumberStepper v-model="r.qty" :min="1" />
-          <button class="c-del" title="移除" @click="removeCreateRow(r)">
-            <X :size="14" style="display: inline-flex; flex-shrink: 0" />
-          </button>
-        </li>
-      </ul>
-      <button class="c-add" @click="addCreateRow">
-        <Plus :size="14" style="display: inline-flex; flex-shrink: 0" />添加物料
-      </button>
-      <p v-if="createErr" class="c-err">{{ createErr }}</p>
-      <template #foot>
-        <button class="bs-btn" @click="closeCreate">取消</button>
-        <button class="bs-btn primary" :disabled="creating" @click="saveCreate">
-          <span v-if="creating" class="spinner-sm" />保存
-        </button>
-      </template>
-    </BottomSheet>
-
-    <!-- ===== 选物料：二级弹层（搜索 + 列表，tap 即选中） ===== -->
-    <BottomSheet :open="pickerOpen" top title="选择物料" @close="pickerOpen = false">
-      <div class="pk-search">
-        <Search :size="14" style="display: inline-flex; flex-shrink: 0" />
-        <input v-model="pkKeyword" type="search" placeholder="搜索名称 / 型号 / 编号…" @input="scheduleSearch" />
-      </div>
-      <ul class="pk-list">
-        <li v-for="m in pkResults" :key="m.id" @click="onPicked(m)">
-          <span class="pk-name">
-            {{ m.name }}<small v-if="m.model" class="mono"> {{ m.model }}</small>
-          </span>
-          <span class="pk-meta">{{ m.brand || '—' }} · 库存 {{ m.qty }}</span>
-        </li>
-        <li v-if="!pkResults.length" class="i-empty">没有匹配的物料</li>
-      </ul>
-    </BottomSheet>
+    <!-- ===== 领料记录 ===== -->
   </SubPage>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { List, ChevronRight, Plus, Trash2, History, FileText, Search, X } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { List, ChevronRight, Plus, Trash2, History, FileText, Pencil } from 'lucide-vue-next'
 import SubPage from '../../../components/mobile/SubPage.vue'
 import PullRefresh from '../../../components/mobile/PullRefresh.vue'
 import BottomSheet from '../../../components/mobile/BottomSheet.vue'
-import NumberStepper from '../../../components/mobile/NumberStepper.vue'
 import {
   listBomProjects, listBomItems, deleteBomProject, listBomPickRecords,
-  createBomPickRecord, stockInOrder, createBomProject, createBomItems, listMaterials,
+  createBomPickRecord, stockInOrder,
 } from '../../../lib/db'
 import { withAuthRetry } from '../../../lib/authRetry'
 import { confirm } from '../../../composables/confirm'
 import { useToast } from '../../../composables/toast'
-import type { BomProject, BomItem, BomPickRecord, MaterialRow } from '../../../lib/types'
+import type { BomProject, BomItem, BomPickRecord } from '../../../lib/types'
 
 /**
  * 移动端 BOM：项目卡片流 + FAB 导入，明细 / 领料 / 记录都用底部弹层
  * （对应桌面 BOM.vue 的右侧抽屉 + 居中弹窗，逻辑同款，交互按移动端规范重排）。
  */
 const toast = useToast()
+const router = useRouter()
 
 interface Proj extends BomProject {
   items: BomItem[]
@@ -280,6 +233,11 @@ const filteredItems = computed(() => {
 function open(p: Proj) {
   detailFilter.value = 'all'
   curProjectId.value = p.id
+}
+
+/** 编辑：跳转到独立的编辑页（不再用弹框），页面内可改名、增删改明细 */
+function editProject(p: Proj) {
+  router.push(`/m/bom/${p.id}`)
 }
 
 // ===== 领料出库 =====
@@ -396,94 +354,6 @@ async function askDelete(p: Proj | null) {
     await load()
   } catch (e: unknown) {
     toast.error('删除失败：' + ((e as Error).message || e))
-  }
-}
-
-// ===== 新建空白 BOM（与桌面编辑抽屉同逻辑：内存草稿 → 保存时落库） =====
-const createOpen = ref(false)
-const createName = ref('')
-const creating = ref(false)
-const createErr = ref('')
-
-interface CRow { key: string; material: MaterialRow | null; qty: number }
-const createRows = ref<CRow[]>([])
-let cSeq = 0
-const cBlank = (): CRow => ({ key: `c${++cSeq}`, material: null, qty: 1 })
-
-function openCreate() {
-  createName.value = `BOM ${new Date().toLocaleDateString('zh-CN')}`
-  createRows.value = [cBlank()]
-  createErr.value = ''
-  createOpen.value = true
-}
-
-function closeCreate() {
-  if (!creating.value) createOpen.value = false
-}
-
-function addCreateRow() { createRows.value.push(cBlank()); createErr.value = '' }
-
-function removeCreateRow(r: CRow) {
-  // 至少保留一行，删完自动补一个空行
-  createRows.value = createRows.value.length <= 1
-    ? [cBlank()]
-    : createRows.value.filter(x => x.key !== r.key)
-  createErr.value = ''
-}
-
-// ---- 选物料（二级弹层，防抖搜索） ----
-const pickerOpen = ref(false)
-const pkKeyword = ref('')
-const pkResults = ref<MaterialRow[]>([])
-let pickTarget: CRow | null = null
-let searchTimer: ReturnType<typeof setTimeout> | undefined
-
-function pickForRow(r: CRow) {
-  pickTarget = r
-  pkKeyword.value = ''
-  pkResults.value = []
-  pickerOpen.value = true
-  void runSearch()
-}
-
-function scheduleSearch() {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => void runSearch(), 250)
-}
-
-async function runSearch() {
-  try {
-    pkResults.value = await withAuthRetry(() => listMaterials({ search: pkKeyword.value, limit: 20 }))
-  } catch { /* 搜索失败静默，保留旧结果 */ }
-}
-
-function onPicked(m: MaterialRow) {
-  if (pickTarget) pickTarget.material = m
-  pickerOpen.value = false
-  createErr.value = ''
-}
-
-async function saveCreate() {
-  if (creating.value) return
-  createErr.value = ''
-  if (!createName.value.trim()) { createErr.value = '请填写 BOM 名称'; return }
-  const valid = createRows.value.filter(r => r.material && r.qty > 0)
-  if (!valid.length) { createErr.value = '至少一行要选择物料且数量大于 0'; return }
-  creating.value = true
-  try {
-    const p = await withAuthRetry(() => createBomProject(createName.value.trim()))
-    await withAuthRetry(() => createBomItems(p.id, valid.map(r => ({
-      material_id: r.material!.id, qty: r.qty, raw: null, matched: true,
-    }))))
-    createOpen.value = false
-    toast.success('已创建 BOM 项目')
-    await load()
-    // 创建后直接打开明细，方便继续查看
-    curProjectId.value = p.id
-  } catch (e: unknown) {
-    createErr.value = '保存失败：' + ((e as Error).message || e)
-  } finally {
-    creating.value = false
   }
 }
 
@@ -617,8 +487,11 @@ onMounted(load)
 }
 
 .op.danger {
-  margin-left: auto;
   color: var(--c-danger);
+}
+
+.op.edit {
+  margin-left: auto;
 }
 
 .op:active {
