@@ -33,9 +33,26 @@ function clearParams() {
   for (const k of Object.keys(paramSel)) delete paramSel[k]
 }
 
+/** 单次拉取条数：在线存储（Supabase）单次查询有行数上限（默认 1000），必须分页拉全 */
+const LOAD_PAGE = 500
+
+/**
+ * 拉全量物料：物料总数超过服务端单次上限时继续翻页，
+ * 否则第 1000 条之后的物料不会进入本地候选集，关键词搜索会「查无此人」。
+ */
+async function loadAllMaterials(): Promise<MaterialRow[]> {
+  const out: MaterialRow[] = []
+  for (let offset = 0; ; offset += LOAD_PAGE) {
+    const batch = await listMaterials({ limit: LOAD_PAGE, offset })
+    out.push(...batch)
+    if (batch.length < LOAD_PAGE) break
+  }
+  return out
+}
+
 async function loadData() {
   try {
-    if (!allComps.value.length) allComps.value = await listMaterials({})
+    if (!allComps.value.length) allComps.value = await loadAllMaterials()
     if (!allCats.value.length) allCats.value = await listCategories()
   } catch { /* 静默 */ }
 }

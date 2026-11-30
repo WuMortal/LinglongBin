@@ -1821,6 +1821,18 @@ export class SqliteStore implements DataStore {
     return rows
   }
 
+  async updateBomProject(id: string, patch: { name?: string }): Promise<BomProject> {
+    const db = await this.ensure()
+    if (patch.name !== undefined) {
+      await db.execute('update bom_projects set name = ? where id = ?', [patch.name, id])
+    }
+    const rows = await db.select<BomProject[]>(
+      'select * from bom_projects where id = ? and deleted_at is null', [id],
+    )
+    if (!rows.length) throw new Error('BOM 不存在或已删除')
+    return rows[0]
+  }
+
   async deleteBomProject(id: string): Promise<void> {
     const db = await this.ensure()
     await db.execute('update bom_projects set deleted_at = ? where id = ?', [now(), id])

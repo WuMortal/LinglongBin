@@ -580,6 +580,7 @@ export const listStockLogsByOrder = (orderId: string): Promise<StockLog[]> => s.
 export const voidStockOrder = (id: string, reason: string): Promise<void> => s.voidStockOrder(id, reason)
 
 export const createBomProject = (name: string): Promise<BomProject> => s.createBomProject(name)
+export const updateBomProject = (id: string, patch: { name?: string }): Promise<BomProject> => s.updateBomProject(id, patch)
 export const listBomProjects = (): Promise<BomProject[]> => s.listBomProjects()
 export const deleteBomProject = (id: string): Promise<void> => s.deleteBomProject(id)
 export const createBomItems = (project_id: string, items: Partial<BomItem>[]): Promise<BomItem[]> => s.createBomItems(project_id, items)

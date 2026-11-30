@@ -1050,6 +1050,12 @@ export class SupabaseStore implements DataStore {
     return (data as BomProject[]) || []
   }
 
+  async updateBomProject(id: string, patch: { name?: string }): Promise<BomProject> {
+    const { data, error } = await supabase.from('bom_projects').update(patch).eq('id', id).select().single()
+    if (error) throw error
+    return data as BomProject
+  }
+
   async deleteBomProject(id: string): Promise<void> {
     const { error } = await supabase.from('bom_projects').update({ deleted_at: softDeleteAt() }).eq('id', id)
     if (error) throw error

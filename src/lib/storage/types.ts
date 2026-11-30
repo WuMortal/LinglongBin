@@ -198,6 +198,7 @@ export interface DataStore {
 
   // ===== BOM =====
   createBomProject(name: string): Promise<BomProject>
+  updateBomProject(id: string, patch: { name?: string }): Promise<BomProject>
   listBomProjects(): Promise<BomProject[]>
   deleteBomProject(id: string): Promise<void>
   createBomItems(project_id: string, items: Partial<BomItem>[]): Promise<BomItem[]>

@@ -69,7 +69,16 @@
           <aside class="dw">
             <header class="dw-head">
               <div class="dw-title">
-                <h2>{{ curProject.name }}</h2>
+                <div class="dw-name-row">
+                  <input v-if="renaming" ref="renameInput" v-model="renameName" class="dw-name-input" maxlength="60"
+                    @keydown.enter.prevent="saveRename" @keydown.esc="renaming = false" @blur="saveRename" />
+                  <template v-else>
+                    <h2 :title="curProject.name">{{ curProject.name }}</h2>
+                    <button class="dw-name-edit" title="修改 BOM 名称" @click="startRename">
+                      <Pencil :size="13" style="display: inline-flex; flex-shrink: 0" />
+                    </button>
+                  </template>
+                </div>
                 <p>{{ fmtFull(curProject.created_at) }} · {{ curProject.items.length }} 项</p>
               </div>
               <button class="dw-close" title="关闭" @click="closeDrawer">
@@ -95,8 +104,8 @@
                   </button>
                 </div>
                 <div class="dh-actions">
-                  <button class="btn btn-ghost" @click="openEditBom">
-                    <ArrowUpFromLine :size="16" style="display: inline-flex; flex-shrink: 0" />编辑明细
+                  <button class="btn btn-ghost" @click="openAddBomItem">
+                    <Plus :size="16" style="display: inline-flex; flex-shrink: 0" />添加物料
                   </button>
                   <button class="btn btn-primary" :disabled="issuing" @click="openPickDialog">
                     <ArrowUpFromLine :size="16" style="display: inline-flex; flex-shrink: 0" />
@@ -107,15 +116,18 @@
                   </button>
                 </div>
               </div>
+
               <DataTable :columns="detailCols" :rows="filteredItems" row-key="id" :clickable="false">
                 <template #cell-raw="{ row }">
                   <span class="mono" :title="row.raw || ''">{{ row.raw || '—' }}</span>
                 </template>
                 <template #cell-matched="{ row }">
                   <!-- 只认「能反查到物料」，因此没绑 / 绑了但物料已失效都落到同一态：未匹配 -->
-                  <span v-if="isMatched(row)" class="pill ok">
-                    <Check :size="12" style="display: inline-flex; flex-shrink: 0" />{{ row.materials?.name }}
-                  </span>
+                  <button v-if="isMatched(row)" type="button" class="pill ok matched-pill pill-btn"
+                    :title="`${row.materials?.name || ''}（点击查看物料详情）`" @click.stop="openMaterialDetail(row)">
+                    <Check :size="12" style="display: inline-flex; flex-shrink: 0" />
+                    <span class="pill-txt">{{ row.materials?.name }}</span>
+                  </button>
                   <span v-else class="pill bad">
                     <X :size="12" style="display: inline-flex; flex-shrink: 0" />未匹配
                   </span>
@@ -134,9 +146,9 @@
                     }}</span>
                 </template>
                 <template #cell-qty="{ row }">
-                  <!-- 需求数量超过物料库存 → 标红（已匹配才可比；未匹配标灰） -->
-                  <span class="qty-cell" :class="isMatched(row) ? (isShort(row) ? 'bad' : 'ok') : 'dim'">{{ row.qty
-                    }}</span>
+                  <input class="qty-in detail-qty" :class="{ bad: isMatched(row) && isShort(row) }" type="number"
+                    min="1" step="1" :value="row.qty" title="修改后回车或点击别处即保存"
+                    @change="onDetailQtyChange(row, $event)" />
                 </template>
                 <template #cell-stock="{ row }">
                   <span v-if="!row.materials" class="qty-cell dim">—</span>
@@ -155,7 +167,9 @@
                     <button class="btn btn-ghost mini" @click.stop="openPickerFor(row)">
                       {{ row.materials ? '改选' : '选择' }}
                     </button>
-                    <!-- <button v-if="row.materials" class="btn btn-ghost mini" @click.stop="openEditMaterial(row)">编辑</button> -->
+                    <button class="btn btn-ghost mini danger" title="删除该明细" @click.stop="removeBomItem(row)">
+                      <Trash2 :size="13" style="display: inline-flex; flex-shrink: 0" />
+                    </button>
                   </div>
                 </template>
               </DataTable>
@@ -244,14 +258,17 @@
       </div>
     </Teleport>
 
-    <!-- ===== 改选 / 选择物料（自身库 + 立创商城 + 新建物料） ===== -->
-    <MaterialBindDialog :model-value="!!pickerFor" :keyword="pickerFor?.raw || ''"
-      :desc="pickerFor ? `为「${pickerFor.raw || '该行'}」挑选或新建物料` : ''" allow-new :categories="categories"
-      @update:model-value="pickerFor = $event ? pickerFor : null" @select="onPicked" />
+    <!-- ===== 改选 / 选择物料 / 添加物料（自身库 + 立创商城 + 新建物料） ===== -->
+    <MaterialBindDialog :model-value="!!pickerFor || addingItem" :keyword="pickerFor?.raw || ''"
+      :desc="addingItem ? '挑选或新建要添加到 BOM 的物料' : pickerFor ? `为「${pickerFor.raw || '该行'}」挑选或新建物料` : ''"
+      allow-new :categories="categories" @update:model-value="closeItemPicker" @select="onPicked" />
 
     <!-- ===== 编辑已绑定物料 / 立创选品建料 ===== -->
     <MaterialFormDialog v-model="editOpen" :categories="categories" :material="editMaterial" :lcsc="formLcsc"
       :lcsc-price="formLcscPrice" @saved="onMaterialSaved" />
+
+    <!-- ===== 物料详情抽屉（点击明细里的「匹配物料」打开） ===== -->
+    <MaterialDetailDrawer :material="detailing" @close="detailing = null" />
 
     <!-- ===== 新建 BOM（多步骤导入，导入态全部内聚在组件内） ===== -->
     <BomImport v-model="wizardOpen" @saved="loadProjects" />
@@ -262,7 +279,7 @@
         <div v-if="bmOpen" class="bm-mask" @click.self="closeBomDrawer">
           <aside class="bm-drawer">
             <header class="bm-head">
-              <h3>{{ bmMode === 'create' ? '新建 BOM' : '编辑明细' }}</h3>
+              <h3>新建 BOM</h3>
               <button class="bm-close" title="关闭" @click="closeBomDrawer">
                 <X :size="16" style="display: inline-flex; flex-shrink: 0" />
               </button>
@@ -274,7 +291,7 @@
                 <span class="bm-label">BOM 基本信息</span>
                 <div class="bm-field">
                   <label>名称<span class="req">*</span></label>
-                  <input v-model="bmName" :disabled="bmMode === 'edit'" placeholder="如：主控板 V2" maxlength="60" />
+                  <input v-model="bmName" placeholder="如：主控板 V2" maxlength="60" />
                 </div>
               </div>
 
@@ -348,14 +365,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import {
-  Plus, ChevronRight, List, FileText, ArrowUpFromLine, Trash2, Check, X, History, Search,
+  Plus, ChevronRight, List, FileText, ArrowUpFromLine, Trash2, Check, X, History, Search, Pencil,
 } from 'lucide-vue-next'
 import {
   listBomProjects, listBomItems, deleteBomProject, stockInOrder, updateBomItem, deleteBomItem,
   createMaterial, createBomPickRecord, listBomPickRecords, listCategories,
-  createBomProject, createBomItems,
+  createBomProject, createBomItems, getMaterial, updateBomProject,
 } from '../lib/db'
 import type {
   BomProject, BomItem, BomPickRecord, MaterialRow, MaterialDraft, Category, MaterialFormResult,
@@ -366,6 +383,7 @@ import type { DtColumn } from '../components/DataTable.vue'
 import BomImport from '../components/business/BomImport.vue'
 import MaterialBindDialog from '../components/business/MaterialBindDialog.vue'
 import MaterialFormDialog from '../components/business/MaterialFormDialog.vue'
+import MaterialDetailDrawer from '../components/business/MaterialDetailDrawer.vue'
 import { useToast } from '../composables/toast'
 import { confirm } from '../composables/confirm'
 
@@ -429,6 +447,39 @@ function patchProjectItems(projectId: string, nextItems: BomItem[]) {
   const idx = projects.value.findIndex(p => p.id === projectId)
   if (idx < 0) return
   projects.value[idx] = { ...projects.value[idx], items: nextItems, stats: statsOf(nextItems) }
+}
+
+// ===== 重命名 BOM 项目（抽屉标题旁的铅笔图标） =====
+const renaming = ref(false)
+const renameName = ref('')
+const renameInput = ref<HTMLInputElement | null>(null)
+
+function startRename() {
+  if (!curProject.value) return
+  renameName.value = curProject.value.name
+  renaming.value = true
+  nextTick(() => {
+    renameInput.value?.focus()
+    renameInput.value?.select()
+  })
+}
+
+/** 回车 / 失焦保存；Esc 取消（Esc 先置 false，随后的 blur 会被守卫拦住） */
+async function saveRename() {
+  if (!renaming.value) return
+  renaming.value = false
+  const proj = curProject.value
+  if (!proj) return
+  const name = renameName.value.trim()
+  if (!name || name === proj.name) return
+  try {
+    await updateBomProject(proj.id, { name })
+    const idx = projects.value.findIndex(p => p.id === proj.id)
+    if (idx >= 0) projects.value[idx] = { ...projects.value[idx], name }
+    toast.success('BOM 名称已修改')
+  } catch (err: unknown) {
+    toast.error('修改名称失败：' + ((err as Error).message || err))
+  }
 }
 
 // ===== 领料出库：套数选择 + 逐项预览 =====
@@ -509,6 +560,10 @@ const formLcscPrice = ref<number | null>(null)
 const pendingBindRow = ref<BomItem | null>(null)
 /** 立创建料后回填绑定的目标（编辑明细抽屉里的草稿行） */
 const pendingBindDraft = ref<BmRow | null>(null)
+/** 立创建料后回填绑定的目标（抽屉里「添加物料」新增的一条明细） */
+const pendingBindNew = ref(false)
+/** 抽屉「添加物料」：选中物料后直接新增一行明细 */
+const addingItem = ref(false)
 
 // ===== 领料记录 =====
 const recordsOpen = ref(false)
@@ -546,23 +601,18 @@ function closeDrawer() {
 /** 草稿行：先在内存里编辑，点保存才落库 */
 interface BmRow {
   key: string
-  /** 明细 id（编辑模式下的已有行）；null = 新增行 */
-  id: string | null
   material: MaterialRow | null
   qty: number
 }
 
 const bmOpen = ref(false)
-const bmMode = ref<'create' | 'edit'>('create')
 const bmName = ref('')
 const bmRows = ref<BmRow[]>([])
 const bmSaving = ref(false)
 const bmErr = ref('')
-/** 打开时的已有明细，保存时用于求差集（删除被移除的行） */
-const bmOriginal = ref<BomItem[]>([])
 
 let bmSeq = 0
-function bmBlank(): BmRow { return { key: `bm${++bmSeq}`, id: null, material: null, qty: 1 } }
+function bmBlank(): BmRow { return { key: `bm${++bmSeq}`, material: null, qty: 1 } }
 
 /** 需求数量 > 物料库存（仅已匹配可比） */
 function isShort(i: BomItem): boolean { return isMatched(i) && (i.materials?.qty ?? 0) < i.qty }
@@ -574,29 +624,8 @@ const bmTotalQty = computed(() =>
   bmRows.value.reduce((s, r) => s + (r.material && r.qty > 0 ? r.qty : 0), 0))
 
 function openCreateBom() {
-  bmMode.value = 'create'
   bmName.value = `BOM ${new Date().toLocaleDateString('zh-CN')}`
   bmRows.value = [bmBlank()]
-  bmOriginal.value = []
-  bmErr.value = ''
-  bmOpen.value = true
-}
-
-async function openEditBom() {
-  const proj = curProject.value
-  if (!proj) return
-  bmMode.value = 'edit'
-  bmName.value = proj.name
-  // 编辑态下名称不可改（没有改项目名的接口），改名需另建项目
-  bmRows.value = (proj.items.length ? proj.items : await listBomItems(proj.id)).map(i => ({
-    key: `bm${++bmSeq}`,
-    id: i.id,
-    // 悬空引用（物料已删）视为未绑定，避免显示一个查不到的物料
-    material: isMatched(i) ? (i.materials as MaterialRow) : null,
-    qty: i.qty,
-  }))
-  if (!bmRows.value.length) bmRows.value = [bmBlank()]
-  bmOriginal.value = proj.items
   bmErr.value = ''
   bmOpen.value = true
 }
@@ -651,7 +680,8 @@ async function onDraftPicked(
   }
 }
 
-/** 保存：create 模式先建项目；然后按差集 新建 / 更新 / 删除 明细 */
+/** 保存：create 模式先建项目；编辑模式只删显式移除的行，更新已有行，插入新增行 */
+/** 保存新建的 BOM 项目及其明细 */
 async function saveBom() {
   if (bmSaving.value) return
   bmErr.value = ''
@@ -661,49 +691,17 @@ async function saveBom() {
 
   bmSaving.value = true
   try {
-    let projId: string
-    if (bmMode.value === 'create') {
-      const p = await createBomProject(bmName.value.trim())
-      projId = p.id
-    } else {
-      const cur = curProject.value
-      if (!cur) throw new Error('项目已不存在')
-      projId = cur.id
-    }
-
-    // 1) 删除被移除的行（仅编辑模式：原明细 id 不在当前行里）
-    const keepIds = new Set(bmRows.value.map(r => r.id).filter(Boolean) as string[])
-    for (const i of bmOriginal.value) {
-      if (i.id && !keepIds.has(i.id)) await deleteBomItem(i.id)
-    }
-    // 2) 更新已有行（改了物料 / 数量才发请求）
-    for (const r of bmRows.value) {
-      if (!r.id) continue
-      const before = bmOriginal.value.find(i => i.id === r.id)
-      if (!before) continue
-      const patch: Partial<BomItem> = {}
-      const mid = r.material?.id ?? null
-      if ((before.material_id ?? null) !== mid) { patch.material_id = mid; patch.matched = !!mid }
-      if (before.qty !== r.qty) patch.qty = r.qty
-      if (Object.keys(patch).length) await updateBomItem(r.id, patch)
-    }
-    // 3) 新建本轮新增的行
-    const news = bmRows.value.filter(r => !r.id && r.material && r.qty > 0)
-    if (news.length) {
-      await createBomItems(projId, news.map(r => ({
-        material_id: r.material!.id, qty: r.qty, raw: null, matched: true,
-      })))
-    }
-
+    const proj = await createBomProject(bmName.value.trim())
+    await createBomItems(proj.id, valid.map(r => ({
+      material_id: r.material!.id, qty: r.qty, raw: null, matched: true,
+    })))
     // 刷新整表：卡片统计与抽屉列表共用同一份数据
     await loadProjects()
-    if (bmMode.value === 'create') {
-      // 新建后直接打开新项目，方便继续补充
-      const created = projects.value.find(p => p.id === projId)
-      if (created) curProjectId.value = created.id
-    }
+    // 新建后直接打开新项目，方便继续补充
+    const created = projects.value.find(p => p.id === proj.id)
+    if (created) curProjectId.value = created.id
     bmOpen.value = false
-    toast.success(bmMode.value === 'create' ? '已创建 BOM 项目' : '明细已保存')
+    toast.success('已创建 BOM 项目')
   } catch (e: unknown) {
     toast.error('保存失败：' + ((e as Error).message || e))
   } finally {
@@ -806,17 +804,31 @@ function openPickDialog() {
 
 function openPickerFor(it: BomItem) {
   void ensureCategories()
+  addingItem.value = false
   pickerFor.value = it
 }
 
-/** 改选回调：自身库命中直接绑定；新建草稿先落库再绑定 */
+/** 抽屉「添加物料」：选完直接新增一条明细 */
+function openAddBomItem() {
+  void ensureCategories()
+  pickerFor.value = null
+  addingItem.value = true
+}
+
+function closeItemPicker() {
+  pickerFor.value = null
+  addingItem.value = false
+}
+
+/** 选料回调：改选已有明细，或直接为项目新增一条明细 */
 async function onPicked(
   p: { kind: 'material'; item: MaterialRow } | { kind: 'lcsc'; item: unknown } | { kind: 'draft'; draft: MaterialDraft },
 ) {
+  const isNew = addingItem.value
   const it = pickerFor.value
-  if (!it) return
-  pickerFor.value = null
+  if (!isNew && !it) return
   const proj = curProject.value
+  closeItemPicker()
   if (!proj) return
   try {
     let mat: MaterialRow
@@ -825,24 +837,89 @@ async function onPicked(
     } else if (p.kind === 'draft') {
       mat = await createMaterial(p.draft as Partial<MaterialRow>)
     } else {
-      // 立创选中：拉详情后交给「新增物料」表单确认建料，保存时回填绑定该行
+      // 立创选中：拉详情后交给「新增物料」表单确认建料，保存后回填
       const hit = p.item as LcscHit
       const detail = await lcscLookup(hit.part_no)
-      pendingBindRow.value = it
+      if (isNew) pendingBindNew.value = true
+      else pendingBindRow.value = it
       editMaterial.value = null
       formLcsc.value = detail
       formLcscPrice.value = hit.price ?? null
       editOpen.value = true
       return
     }
-    await updateBomItem(it.id, { material_id: mat.id, matched: true })
-    patchProjectItems(proj.id, proj.items.map(i => i.id === it.id
+    if (isNew) {
+      await createBomItems(proj.id, [{ material_id: mat.id, qty: 1, raw: null, matched: true }])
+      await loadProjects()
+      toast.success(`已添加「${mat.name}」`)
+      return
+    }
+    await updateBomItem(it!.id, { material_id: mat.id, matched: true })
+    patchProjectItems(proj.id, proj.items.map(i => i.id === it!.id
       ? { ...i, material_id: mat.id, matched: true, materials: mat }
       : i))
     toast.success(`已绑定到「${mat.name}」`)
-  } catch (e: unknown) { toast.error('改选失败：' + ((e as Error).message || e)) }
+  } catch (e: unknown) { toast.error(`${isNew ? '添加' : '改选'}失败：` + ((e as Error).message || e)) }
 }
 
+/** 物料详情抽屉：点击明细里的「匹配物料」打开 */
+const detailing = ref<MaterialRow | null>(null)
+
+async function openMaterialDetail(row: BomItem) {
+  if (!row.material_id) return
+  // 先用列表里的精简数据打开，避免等待请求时抽屉空白
+  detailing.value = row.materials ? { ...row.materials, id: row.material_id } : null
+  try {
+    const fresh = await getMaterial(row.material_id)
+    if (fresh) detailing.value = fresh
+  } catch { /* 拉取失败则保留精简数据 */ }
+}
+
+/** 数量保存提示防抖：连续改多行只提示一次 */
+let qtyToastTimer: ReturnType<typeof setTimeout> | null = null
+function toastQtySaved() {
+  if (qtyToastTimer) clearTimeout(qtyToastTimer)
+  qtyToastTimer = setTimeout(() => {
+    qtyToastTimer = null
+    toast.success('数量已保存')
+  }, 500)
+}
+
+/** 抽屉里直接改数量：回车 / 失焦即保存 */
+async function onDetailQtyChange(it: BomItem, e: Event) {
+  const el = e.target as HTMLInputElement
+  const qty = Math.max(1, Math.floor(Number(el.value) || 1))
+  el.value = String(qty)
+  if (qty === it.qty) return
+  const proj = curProject.value
+  if (!proj) return
+  try {
+    await updateBomItem(it.id, { qty })
+    patchProjectItems(proj.id, proj.items.map(i => i.id === it.id ? { ...i, qty } : i))
+    toastQtySaved()
+  } catch (err: unknown) {
+    el.value = String(it.qty)
+    toast.error('修改数量失败：' + ((err as Error).message || err))
+  }
+}
+
+/** 抽屉里删除一条明细 */
+async function removeBomItem(it: BomItem) {
+  const proj = curProject.value
+  if (!proj) return
+  const ok = await confirm({
+    title: '删除明细',
+    content: `确认从「${proj.name}」删除「${it.materials?.name || it.raw || '该行'}」？`,
+    confirmText: '删除',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await deleteBomItem(it.id)
+    patchProjectItems(proj.id, proj.items.filter(i => i.id !== it.id))
+    toast.success('明细已删除')
+  } catch (e: unknown) { toast.error('删除失败：' + ((e as Error).message || e)) }
+}
 /** 编辑已绑定物料的信息 */
 function openEditMaterial(it: BomItem) {
   if (!it.materials) { toast.error('该行未绑定物料，请先「选择」'); return }
@@ -859,6 +936,19 @@ async function onMaterialSaved(res: MaterialFormResult) {
     formLcsc.value = null
     formLcscPrice.value = null
     toast.success(`已新建并绑定「${res.material.name}」`)
+    return
+  }
+  // 立创选品后新建的物料：直接为项目新增一条明细
+  if (pendingBindNew.value && res.material) {
+    const proj = curProject.value
+    pendingBindNew.value = false
+    formLcsc.value = null
+    formLcscPrice.value = null
+    if (proj) {
+      await createBomItems(proj.id, [{ material_id: res.material.id, qty: 1, raw: null, matched: true }])
+      await loadProjects()
+    }
+    toast.success(`已添加「${res.material.name}」`)
     return
   }
   // 立创选品后新建的物料：回填绑定到目标 BOM 行
@@ -898,15 +988,15 @@ async function openRecords(p: ProjWithStats) {
 
 // ===== 表格列 =====
 const detailCols: DtColumn[] = [
-  { key: 'raw', label: '原始行', minWidth: '120px', maxWidth: '200px', cls: 'dt-raw' },
-  { key: 'matched', label: '匹配物料', minWidth: '110px', maxWidth: '150px' },
+  // { key: 'raw', label: '原始行', minWidth: '60px', maxWidth: '200px', cls: 'dt-raw' },
+  { key: 'matched', label: '匹配物料', width: '170px', minWidth: '170px' },
   { key: 'category', label: '小类', minWidth: '70px', maxWidth: '110px' },
   { key: 'brand', label: '品牌', minWidth: '60px', maxWidth: '100px' },
   { key: 'part_no', label: '商品编号', minWidth: '90px', maxWidth: '140px', cls: 'mono' },
-  { key: 'qty', label: '数量', align: 'right', width: '40px' },
-  { key: 'stock', label: '当前库存', align: 'right', width: '40px' },
-  { key: 'status', label: '状态', width: '155px' },
-  { key: 'ops', label: '操作', width: '150px' },
+  { key: 'qty', label: '数量', align: 'right', width: '76px', minWidth: '74px' },
+  { key: 'stock', label: '当前库存', align: 'right', width: '76px' },
+  { key: 'status', label: '状态', width: '92px', minWidth: '88px' },
+  { key: 'ops', label: '操作', width: '118px', cls: 'dt-ops-col' },
 ]
 
 function fmtFull(t: string) {
@@ -1199,6 +1289,8 @@ onMounted(loadProjects)
   border-radius: 999px;
   font-size: var(--fs-xs);
   font-weight: 600;
+  /* 状态文字不折行（否则列被压缩时「充足」会竖排） */
+  white-space: nowrap;
 }
 
 .pill.ok {
@@ -1319,6 +1411,54 @@ onMounted(loadProjects)
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 名称行：标题 + 修改图标 / 编辑输入框 */
+.dw-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dw-name-row h2 {
+  min-width: 0;
+}
+
+.dw-name-edit {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--c-text-3);
+  cursor: pointer;
+  transition: all var(--motion-fast);
+}
+
+.dw-name-edit:hover {
+  background: var(--c-surface);
+  color: var(--c-primary);
+}
+
+.dw-name-input {
+  width: 100%;
+  max-width: 340px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-primary);
+  border-radius: var(--r-sm);
+  outline: none;
 }
 
 .dw-title p {
@@ -1681,6 +1821,58 @@ onMounted(loadProjects)
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* 抽屉明细里可直接改数量 */
+/* 匹配物料：长名称在 pill 内截断，避免文字溢出压到相邻列 */
+.matched-pill {
+  max-width: 142px;
+}
+
+.matched-pill .pill-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* pill 作为按钮使用（点击查看物料详情） */
+.pill-btn {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  transition: filter var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+.pill-btn:hover {
+  filter: brightness(1.1);
+  box-shadow: 0 0 0 1px var(--c-primary);
+}
+
+.detail-qty {
+  /* 固定宽度：width:100% 时表格自动布局会把它压成一条缝，数字被裁掉 */
+  width: 44px;
+  min-width: 44px;
+  padding: 0 4px;
+}
+
+/* 操作列固定在右侧：横向滚动时始终可见 */
+:deep(.dt-ops-col) {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--c-elevated, #fff);
+  box-shadow: -8px 0 12px -10px rgba(0, 0, 0, .25);
+}
+
+:deep(th.dt-ops-col) {
+  z-index: 3;
+  background: var(--c-elevated, #fff);
+}
+
+.ops .btn.danger:hover {
+  color: var(--c-danger, #d64545);
+  border-color: var(--c-danger, #d64545);
 }
 
 /* 可点击切换过滤的统计 chip */
