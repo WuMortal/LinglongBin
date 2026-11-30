@@ -2,6 +2,26 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use tauri::Manager;
 
 mod lcsc;
+mod update;
+
+/// 安卓 APK 安装插件：Android 端把安装逻辑交给 Kotlin（InstallerPlugin），
+/// 其它平台注册一个空的同名插件，保证 capability 中的权限引用可用。
+mod android_installer {
+    use tauri::plugin::{Builder, TauriPlugin};
+    use tauri::Runtime;
+
+    pub fn init<R: Runtime>() -> TauriPlugin<R> {
+        Builder::new("android-installer")
+            .setup(|_app, api| {
+                #[cfg(target_os = "android")]
+                api.register_android_plugin("com.linglong.bin", "InstallerPlugin")?;
+                #[cfg(not(target_os = "android"))]
+                let _ = api;
+                Ok(())
+            })
+            .build()
+    }
+}
 
 /// 导出离线模式 SQLite 数据库文件到指定路径
 #[tauri::command]
@@ -130,7 +150,8 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_process::init());
+        .plugin(tauri_plugin_process::init())
+        .plugin(android_installer::init());
 
     // 自动更新仅在桌面端注册（移动端无 updater 插件）
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -143,6 +164,8 @@ pub fn run() {
             save_file,
             get_files_dir,
             migrate_legacy_files,
+            update::check_android_update,
+            update::download_android_update,
             lcsc::lcsc_lookup,
             lcsc::lcsc_search,
             lcsc::lcsc_fetch_image

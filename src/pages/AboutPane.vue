@@ -17,8 +17,8 @@
           }}</span>
         </div>
 
-        <!-- 检查更新仅桌面端提供：移动端未注册 updater 插件 -->
-        <button v-if="!isMobile" class="btn-check-update"
+        <!-- 桌面端走 updater 插件，安卓端走 APK 自更新（Rust 下载 + 系统安装器） -->
+        <button class="btn-check-update"
           :disabled="status === 'checking' || status === 'downloading' || status === 'installing'" @click="handleCheck">
           <RefreshCw v-if="status === 'checking'" class="icon-spin" :size="12" />
           <RefreshCw v-else :size="12" />
@@ -38,12 +38,12 @@
 
       <div class="update-body">
         <!-- 发现新版本 -->
-        <div v-if="(status === 'available' || status === 'downloading' || status === 'installing') && updateInfo"
+        <div v-if="(status === 'available' || status === 'downloading' || status === 'installing') && hasUpdate"
           class="update-available">
           <div class="ua-header">
             <PartyPopper class="ua-icon" :size="15" />
-            <span class="ua-version">发现新版本 v{{ updateInfo.version }}</span>
-            <span class="ua-date">{{ updateInfo.date || '' }}</span>
+            <span class="ua-version">发现新版本 v{{ updateVersion }}</span>
+            <span class="ua-date">{{ updateDate }}</span>
             <button class="btn-install" :disabled="status === 'downloading' || status === 'installing'"
               @click="handleInstall">
               <RefreshCw v-if="status === 'downloading'" class="icon-spin" :size="13" />
@@ -51,7 +51,11 @@
               {{ status === 'downloading' ? '下载中...' : status === 'installing' ? '安装中...' : '下载并安装' }}
             </button>
           </div>
-          <pre v-if="updateInfo.body" class="ua-notes">{{ updateInfo.body }}</pre>
+          <pre v-if="updateNotes" class="ua-notes">{{ updateNotes }}</pre>
+          <div v-if="errorMsg && status === 'available'" class="update-msg error">
+            <XCircle :size="14" />
+            <span>{{ errorMsg }}</span>
+          </div>
           <div v-if="status === 'downloading'" class="ua-progress">
             <div class="progress-bar">
               <div class="progress-fill" :style="{ width: progress.percent + '%' }"></div>
@@ -95,19 +99,16 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RefreshCw, Download, CheckCircle2, XCircle, PartyPopper, Boxes, Warehouse, ListTree, PackageSearch, BarChart3, Cloud, Github } from 'lucide-vue-next'
 import logoUrl from '../../src-tauri/icons/logo.svg'
 import { useUpdaterStore } from '@/stores/updater'
 import { openExternal } from '@/lib/db'
 import { resolveRepoUrl, assertRepoUrl } from '@/lib/strKit'
-import { getPlatformSync } from '@/lib/platform'
 import { confirm } from '@/composables/confirm'
 import { debugMode, setDebugMode } from '@/lib/debugConsole'
 
 defineProps<{ embedded?: boolean }>()
-
-const isMobile = getPlatformSync().kind === 'mobile'
 
 const features = [
   { icon: Boxes, title: '物料管理', desc: '统一管理电阻、电容、芯片等元器件，支持分类、参数与图片' },
@@ -118,8 +119,23 @@ const features = [
   { icon: Cloud, title: '数据多模式', desc: '本地 SQLite 与 Supabase 云同步，离线模式可用' },
 ]
 
-const { status, errorMsg, currentVersion, updateInfo, progress, loadCurrentVersion, checkForUpdate, downloadAndInstall } =
-  useUpdaterStore()
+const {
+  status,
+  errorMsg,
+  currentVersion,
+  updateInfo,
+  androidUpdate,
+  progress,
+  loadCurrentVersion,
+  checkForUpdate,
+  downloadAndInstall,
+} = useUpdaterStore()
+
+// 桌面端与安卓端分别使用 updateInfo / androidUpdate，这里统一成展示字段
+const hasUpdate = computed(() => !!updateInfo.value || !!androidUpdate.value)
+const updateVersion = computed(() => updateInfo.value?.version ?? androidUpdate.value?.version ?? '')
+const updateNotes = computed(() => updateInfo.value?.body ?? androidUpdate.value?.notes ?? '')
+const updateDate = computed(() => updateInfo.value?.date ?? '')
 
 onMounted(() => {
   loadCurrentVersion()

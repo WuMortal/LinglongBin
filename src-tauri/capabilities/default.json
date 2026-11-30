@@ -12,6 +12,7 @@
     "opener:default",
     "opener:allow-open-path",
     "opener:allow-reveal-item-in-dir",
-    "process:default"
+    "process:default",
+    "android-installer:default"
   ]
 }

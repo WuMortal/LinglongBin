@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 应用内更新：下载新 APK 后调起系统安装器（首次需用户允许「安装未知应用」） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- 相机：H5 扫码（getUserMedia）必需。
          wry 的 RustWebChromeClient 会把 WebView 的摄像头请求转成运行时权限申请，
          但权限必须在此声明，否则 Android 直接静默拒绝 → NotAllowedError: Permission denied -->
