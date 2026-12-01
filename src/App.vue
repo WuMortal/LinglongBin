@@ -27,6 +27,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { getPlatformSync } from './lib/platform'
 import { setAuthState, onAuthChange } from './lib/auth'
+import { initJobScheduler } from './stores/job'
 import { installKeyboardAvoid } from './composables/useKeyboardAvoid'
 import DesktopShell from './shells/DesktopShell.vue'
 import MobileShell from './shells/MobileShell.vue'
@@ -53,5 +54,7 @@ onMounted(() => {
   onAuthChange((_e: unknown, session: unknown) => setAuthState(!!session))
   // 全局键盘避让：聚焦输入框时自动滚出键盘区（edge-to-edge 下原生 adjustResize 不生效）
   installKeyboardAvoid()
+  // 定时任务：监听 Rust 调度器事件 + 启动时补跑一次更新检查
+  void initJobScheduler()
 })
 </script>

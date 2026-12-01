@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use tauri::Manager;
 
 mod lcsc;
+mod scheduler;
 mod update;
 
 /// 安卓 APK 安装插件：Android 端把安装逻辑交给 Kotlin（InstallerPlugin），
@@ -170,6 +171,11 @@ pub fn run() {
             lcsc::lcsc_search,
             lcsc::lcsc_fetch_image
         ])
+        .setup(|app| {
+            // 定时任务调度器：读取 sys.db 中的 cron 规则，到点向前端 emit "job-run"
+            scheduler::start_scheduler(app.handle().clone())?;
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

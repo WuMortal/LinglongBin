@@ -15,9 +15,6 @@
 
         <div class="sec-head">
           <h3>物料明细（{{ rows.length }}）</h3>
-          <button class="add-btn" @click="openPicker(null)">
-            <Plus :size="14" style="display: inline-flex; flex-shrink: 0" />添加物料
-          </button>
         </div>
 
         <article v-for="r in rows" :key="r.key" class="icard">
@@ -68,6 +65,9 @@
     </div>
 
     <div class="footbar">
+      <button class="fb-btn ghost fb-add" @click="openPicker(null)">
+        <Plus :size="15" style="display: inline-flex; flex-shrink: 0" />添加物料
+      </button>
       <button class="fb-btn ghost" :disabled="saving" @click="router.back()">取消</button>
       <button class="fb-btn primary" :disabled="saving || loading" @click="save">
         <span v-if="saving" class="spinner-sm" />{{ saving ? '保存中…' : '保存' }}
@@ -382,21 +382,11 @@ function fmtDate(iso: string) {
   color: var(--c-text-2);
 }
 
-.add-btn {
-  display: inline-flex;
-  align-items: center;
+/* 底部栏左侧「添加物料」：与取消/保存同一行，主色文字以示可点 */
+.fb-add {
   gap: 4px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
-  background: var(--c-surface);
   color: var(--c-primary);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  font-size: var(--fs-sm);
 }
 
 /* 明细卡 */
