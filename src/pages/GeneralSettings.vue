@@ -32,9 +32,10 @@
       </button>
     </div>
 
-    <div class="theme-section">
-      <div class="theme-label">
-        <Palette :size="13" style="display: inline-flex; flex-shrink: 0" />外观主题
+    <div class="setting-card theme-section">
+      <div class="card-head">
+        <span class="card-ico ico-theme"><Palette :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
+        <span class="card-title">外观主题</span>
       </div>
       <div class="theme-opts-compact">
         <button class="theme-opt-c" :class="{ on: theme === 'light' }" @click="setTheme('light')">
@@ -49,9 +50,10 @@
       </div>
     </div>
 
-    <div class="cache-section">
-      <div class="cache-label">
-        <Database :size="13" style="display: inline-flex; flex-shrink: 0" />立创数据缓存
+    <div class="setting-card cache-section">
+      <div class="card-head">
+        <span class="card-ico ico-cache"><Database :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
+        <span class="card-title">立创数据缓存</span>
       </div>
       <div class="cache-row">
         <span class="cache-meta">本地已缓存立创查询与图片共 {{ cacheCount === null ? '—' : cacheCount + ' 条' }}</span>
@@ -62,9 +64,26 @@
       </div>
     </div>
 
-    <div class="lcsc-section">
-      <div class="cache-label">
-        <KeyRound :size="13" style="display: inline-flex; flex-shrink: 0" />立创商城 Cookie
+    <div class="setting-card interval-section">
+      <div class="card-head">
+        <span class="card-ico ico-interval"><Timer :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
+        <span class="card-title">立创查询频率限制</span>
+      </div>
+      <div class="lcsc-interval-row">
+        <span class="cache-meta">每次请求立创的间隔，默认 {{ DEFAULT_LCSC_INTERVAL_SEC }} 秒</span>
+        <div class="lcsc-interval-ctl">
+          <input v-model.number="lcscInterval" type="number" class="lcsc-interval-input" :min="LCSC_INTERVAL_MIN"
+            :max="LCSC_INTERVAL_MAX" step="1" @change="saveLcscInterval" />
+          <span class="cache-meta">秒 / 次</span>
+        </div>
+      </div>
+      <p class="lcsc-interval-hint">作用于导入入库「一键匹配」和 BOM 导入入库</p>
+    </div>
+
+    <div class="setting-card lcsc-section">
+      <div class="card-head">
+        <span class="card-ico ico-cookie"><KeyRound :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
+        <span class="card-title">立创商城 Cookie</span>
       </div>
       <div class="cache-row lcsc-row">
         <span class="cache-meta">{{ lcscCookie ? '已配置，立创查询使用此登录态' : '未配置，查询立创时会被要求登录' }}</span>
@@ -72,20 +91,30 @@
           <button class="btn btn-ghost cache-btn" :disabled="lcscBusy" @click="loginLcsc">
             {{ lcscBusy ? '等待登录…' : (isMobile ? '粘贴 Cookie' : '登录获取') }}
           </button>
-          <button v-if="lcscCookie" class="btn btn-ghost cache-btn" :disabled="lcscBusy" @click="editLcscCookie">编辑</button>
-          <button v-if="lcscCookie" class="btn btn-ghost cache-btn" :disabled="lcscBusy" @click="clearLcscCookie">清空</button>
+          <button v-if="lcscCookie" class="btn btn-ghost cache-btn" :disabled="lcscBusy"
+            @click="editLcscCookie">编辑</button>
+          <button v-if="lcscCookie" class="btn btn-ghost cache-btn" :disabled="lcscBusy"
+            @click="clearLcscCookie">清空</button>
         </div>
       </div>
       <pre v-if="lcscCookie" class="lcsc-cookie-box">{{ lcscCookie }}</pre>
     </div>
+
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { Cloud, LogOut, Palette, Sun, Moon, HardDrive, Trash2, Database, KeyRound } from 'lucide-vue-next'
+import { Cloud, LogOut, Palette, Sun, Moon, HardDrive, Trash2, Database, KeyRound, Timer } from 'lucide-vue-next'
 import { signOut, getSession } from '../lib/auth'
-import { isAuthRequired } from '../lib/appSettings'
+import {
+  isAuthRequired,
+  getLcscIntervalSec,
+  setLcscIntervalSec,
+  DEFAULT_LCSC_INTERVAL_SEC,
+  LCSC_INTERVAL_MIN,
+  LCSC_INTERVAL_MAX,
+} from '../lib/appSettings'
 import { activeMode as getActiveMode } from '../lib/storage'
 import { useTheme } from '../composables/useTheme'
 import { lcscCacheClear, lcscCacheCount } from '../lib/lcscCache'
@@ -126,6 +155,18 @@ const clearingCache = ref(false)
 const isMobile = getPlatformSync().kind === 'mobile'
 const lcscCookie = ref('')
 const lcscBusy = ref(false)
+const lcscInterval = ref(getLcscIntervalSec())
+
+async function saveLcscInterval() {
+  try {
+    const saved = await setLcscIntervalSec(Number(lcscInterval.value))
+    lcscInterval.value = saved
+    toast.success(`查询间隔已保存：${saved} 秒/次`)
+  } catch (e: unknown) {
+    toast.error('保存失败：' + ((e as Error).message || e))
+    lcscInterval.value = getLcscIntervalSec()
+  }
+}
 
 async function refreshLcscCookie() {
   try {
@@ -294,22 +335,60 @@ async function clearLcscCache() {
   flex-shrink: 0;
 }
 
-/* 主题 */
-.theme-section {
+/* 设置卡片：每个配置项独立成卡，带图标色块标题，便于区分 */
+.setting-card {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border-hairline);
+  border-radius: var(--r-lg);
+  background: var(--c-glass);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.theme-label {
+.card-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-2);
-  font-weight: 500;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
+.ico-theme {
+  color: var(--c-primary);
+  background: rgba(79, 140, 255, 0.12);
+}
+
+.ico-cache {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.ico-interval {
+  color: var(--c-accent);
+  background: rgba(52, 211, 153, 0.12);
+}
+
+.ico-cookie {
+  color: #a78bfa;
+  background: rgba(167, 139, 250, 0.12);
+}
+
+.card-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-text);
+}
+
+/* 主题 */
 .theme-opts-compact {
   display: flex;
   gap: 6px;
@@ -323,7 +402,7 @@ async function clearLcscCache() {
   height: 30px;
   border-radius: var(--r-sm);
   border: 1px solid var(--c-border);
-  background: var(--c-glass);
+  background: var(--c-surface);
   color: var(--c-text-2);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -343,23 +422,6 @@ async function clearLcscCache() {
 }
 
 /* 立创数据缓存 */
-.cache-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  /* padding-top: 14px;
-  border-top: 1px solid var(--c-border-hairline); */
-}
-
-.cache-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-2);
-  font-weight: 500;
-}
-
 .cache-row {
   display: flex;
   align-items: center;
@@ -369,7 +431,7 @@ async function clearLcscCache() {
 
 .cache-meta {
   font-size: var(--fs-xs);
-  color: var(--c-text-3);
+  color: var(--c-text-2);
 }
 
 .cache-btn {
@@ -380,12 +442,6 @@ async function clearLcscCache() {
 }
 
 /* 立创商城 Cookie */
-.lcsc-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .lcsc-row {
   flex-wrap: wrap;
 }
@@ -409,5 +465,44 @@ async function clearLcscCache() {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* 立创查询频率限制 */
+.lcsc-interval-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lcsc-interval-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lcsc-interval-input {
+  width: 68px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-bg-2);
+  color: var(--c-text);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.lcsc-interval-input:focus {
+  outline: none;
+  border-color: var(--c-primary);
+}
+
+.lcsc-interval-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  line-height: 1.5;
 }
 </style>

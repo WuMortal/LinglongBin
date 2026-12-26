@@ -285,8 +285,16 @@ fn build_cookie_header(cookies: &[tauri::webview::Cookie<'static>]) -> String {
     pairs.join("; ")
 }
 
+/// 校验当前立创 Cookie 是否仍有效（批量匹配前调用）
+#[tauri::command]
+pub async fn lcsc_check_cookie(app: tauri::AppHandle) -> bool {
+    match current_cookie(&app) {
+        Some(cookie) => verify_cookie(&cookie).await,
+        None => false,
+    }
+}
+
 /// 用候选 Cookie 请求一次立创搜索页，确认登录态真正可用
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn verify_cookie(cookie: &str) -> bool {
     let client = match reqwest::Client::builder()
         .user_agent(crate::lcsc::UA)

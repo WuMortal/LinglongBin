@@ -9,7 +9,7 @@ import MaterialFormDialog from './MaterialFormDialog.vue'
 import MaterialMatchPill from './MaterialMatchPill.vue'
 import MaterialSourceOps from './MaterialSourceOps.vue'
 import {
-  Upload, Settings, RefreshCw, Save, FileText, ChevronLeft, CircleAlert, Wand,
+  Upload, Settings, RefreshCw, Save, FileText, ChevronLeft, CircleAlert, Wand, Trash2,
 } from 'lucide-vue-next'
 import {
   matchMaterialByModel, createBomProject, createBomItems, createMaterial,
@@ -539,6 +539,11 @@ function clearMatch(r: BomRow) {
   r.buy = true
 }
 
+/** 移除该行（BOM 里可能是焊点等非物料项，不参与后续匹配与保存） */
+function removeRow(r: BomRow) {
+  rows.value = rows.value.filter(x => x.key !== r.key)
+}
+
 // ===== 匹配结果统计与筛选 =====
 const matchFilter = ref<'all' | 'matched' | 'unmatched'>('all')
 const filteredRows = computed(() => {
@@ -662,7 +667,7 @@ const bomCols: DtColumn[] = [
   { key: 'qty', label: '需求', align: 'right', width: '40px' },
   { key: 'stockQty', label: '库存', align: 'right', width: '40px' },
   { key: 'match', label: '匹配结果', width: '90px' },
-  { key: 'ops', label: '操作', width: '90px', cls: 'ops' },
+  { key: 'ops', label: '操作', width: '124px', cls: 'ops' },
 ]
 </script>
 
@@ -840,19 +845,25 @@ const bomCols: DtColumn[] = [
                 </template>
               </template>
               <template #cell-ops="{ row }">
-                <MaterialSourceOps
-                  :has-material="!!row.material_id"
-                  :has-pending="!!row.pending"
-                  :busy="row.formBusy"
-                  @edit="editPending(row)"
-                  @pick="pickManual(row)"
-                  @undo="clearMatch(row)"
-                >
-                  <button v-if="row.alternates && row.alternates.length" class="btn btn-icon mini"
-                    :title="row.altIdx === 0 ? '切替代料' : '回主料'" @click.stop="cycleAlt(row)">
-                    <RefreshCw :size="14" style="display: inline-flex; flex-shrink: 0" />
+                <div class="row-ops">
+                  <MaterialSourceOps
+                    :has-material="!!row.material_id"
+                    :has-pending="!!row.pending"
+                    :busy="row.formBusy"
+                    @edit="editPending(row)"
+                    @pick="pickManual(row)"
+                    @undo="clearMatch(row)"
+                  >
+                    <button v-if="row.alternates && row.alternates.length" class="btn btn-icon mini"
+                      :title="row.altIdx === 0 ? '切替代料' : '回主料'" @click.stop="cycleAlt(row)">
+                      <RefreshCw :size="14" style="display: inline-flex; flex-shrink: 0" />
+                    </button>
+                  </MaterialSourceOps>
+                  <button type="button" class="btn btn-icon mini row-del" title="移除该行（如焊点等非物料项）"
+                    @click.stop="removeRow(row)">
+                    <Trash2 :size="13" style="display: inline-flex; flex-shrink: 0" />
                   </button>
-                </MaterialSourceOps>
+                </div>
               </template>
             </DataTable>
             <div v-else class="empty">
@@ -1406,6 +1417,21 @@ const bomCols: DtColumn[] = [
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.row-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.row-del {
+  color: var(--c-text-3);
+  flex-shrink: 0;
+}
+
+.row-del:hover {
+  color: var(--c-danger);
 }
 
 .ck {

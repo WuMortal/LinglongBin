@@ -179,11 +179,13 @@ pub fn run() {
             update::download_android_update,
             lcsc::lcsc_lookup,
             lcsc::lcsc_search,
+            lcsc::lcsc_batch_lookup,
             lcsc::lcsc_fetch_image,
             lcsc_auth::lcsc_login,
             lcsc_auth::lcsc_save_cookie,
             lcsc_auth::lcsc_get_cookie,
-            lcsc_auth::lcsc_clear_cookie
+            lcsc_auth::lcsc_clear_cookie,
+            lcsc_auth::lcsc_check_cookie
         ])
         .setup(|app| {
             // 定时任务调度器：读取 sys.db 中的 cron 规则，到点向前端 emit "job-run"

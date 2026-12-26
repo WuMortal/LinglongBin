@@ -18,6 +18,18 @@ const KEY_MODE = 'mode'
 const KEY_URL = 'supabase_url'
 const KEY_ANON = 'supabase_anon'
 const KEY_SETUP = 'onboarding_done'
+const KEY_LCSC_INTERVAL = 'lcsc_interval_sec'
+
+/** 立创查询默认间隔（秒） */
+export const DEFAULT_LCSC_INTERVAL_SEC = 3
+/** 立创查询间隔允许范围（秒） */
+export const LCSC_INTERVAL_MIN = 1
+export const LCSC_INTERVAL_MAX = 60
+
+function clampLcscInterval(sec: number): number {
+  if (!Number.isFinite(sec)) return DEFAULT_LCSC_INTERVAL_SEC
+  return Math.min(LCSC_INTERVAL_MAX, Math.max(LCSC_INTERVAL_MIN, Math.round(sec)))
+}
 
 // 老版本 localStorage 键 -> sys.db key（一次性迁移用）
 const LEGACY_KEYS: Record<string, string> = {
@@ -32,12 +44,15 @@ export interface AppSettings {
   mode: DataMode
   supabaseUrl: string
   supabaseAnonKey: string
+  /** 立创查询频率限制（秒/次），导入批量匹配时使用 */
+  lcscIntervalSec: number
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
   mode: 'sqlite',
   supabaseUrl: '',
   supabaseAnonKey: '',
+  lcscIntervalSec: DEFAULT_LCSC_INTERVAL_SEC,
 }
 
 let _db: Database | null = null
@@ -86,10 +101,14 @@ export async function initAppSettings(): Promise<void> {
     'select key, value from app_settings',
   )
   const map = new Map(rows.map(r => [r.key, r.value]))
+  const rawInterval = parseInt(map.get(KEY_LCSC_INTERVAL) || '', 10)
   _cache = {
     mode: (map.get(KEY_MODE) as DataMode) || DEFAULT_SETTINGS.mode,
     supabaseUrl: map.get(KEY_URL) || DEFAULT_SETTINGS.supabaseUrl,
     supabaseAnonKey: map.get(KEY_ANON) || DEFAULT_SETTINGS.supabaseAnonKey,
+    lcscIntervalSec: Number.isFinite(rawInterval)
+      ? clampLcscInterval(rawInterval)
+      : DEFAULT_SETTINGS.lcscIntervalSec,
   }
   _setupDone = map.get(KEY_SETUP) === '1'
 }
@@ -116,10 +135,27 @@ export async function setAppSettings(s: Partial<AppSettings>): Promise<void> {
     await upsert(db, KEY_ANON, s.supabaseAnonKey)
     _cache.supabaseAnonKey = s.supabaseAnonKey
   }
+  if (s.lcscIntervalSec !== undefined) {
+    const v = clampLcscInterval(s.lcscIntervalSec)
+    await upsert(db, KEY_LCSC_INTERVAL, String(v))
+    _cache.lcscIntervalSec = v
+  }
 }
 
 export function getDataMode(): DataMode {
   return getAppSettings().mode
+}
+
+/** 立创查询频率限制（秒/次），未配置时返回默认 3 秒 */
+export function getLcscIntervalSec(): number {
+  return getAppSettings().lcscIntervalSec
+}
+
+/** 保存立创查询频率限制（自动收敛到 1~60 秒） */
+export async function setLcscIntervalSec(sec: number): Promise<number> {
+  const v = clampLcscInterval(sec)
+  await setAppSettings({ lcscIntervalSec: v })
+  return v
 }
 
 export async function setDataMode(mode: DataMode): Promise<void> {

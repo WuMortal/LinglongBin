@@ -1079,6 +1079,8 @@ async function autoMatchImpLcsc() {
       targets.map(r => ({ keyword: impSearchKey(r), partNo: r.partNo })),
       impCategories.value,
       p => { impLcscProg.value = { done: p.done, total: p.total, kw: p.keyword } },
+      // 订单导入：优先按商品编号每批 4 个批量查，命中直接用，未命中的再单个查
+      { batchByCode: true },
     )
     let ok = 0, noHit = 0, fail = 0
     res.forEach((o, i) => {

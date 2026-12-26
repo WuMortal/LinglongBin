@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { lcscCacheGet, lcscCacheSet } from './lcscCache'
 import { getPlatformSync } from './platform'
+import { getLcscIntervalSec } from './appSettings'
 import { confirm } from '@/composables/confirm'
 import { prompt } from '@/composables/prompt'
 import { useToast } from '@/composables/toast'
@@ -56,6 +57,13 @@ export interface LcscHit {
   source_url: string | null
   /** 附件列表（数据手册排最前） */
   files: LcscFile[]
+}
+
+/** 批量按编号查询返回项：编号对应的搜索命中 + 物料详情 */
+export interface LcscBatchItem {
+  part_no: string
+  hit: LcscHit
+  component: LcscComponent
 }
 
 /** 查询类缓存有效期：7 天 */
@@ -156,6 +164,37 @@ export async function lcscClearCookie(): Promise<void> {
   await invoke('lcsc_clear_cookie')
 }
 
+/** 批量匹配前检查立创登录态：Cookie 缺失或失效时先引导登录，登录成功返回 true */
+export async function ensureLcscReady(): Promise<boolean> {
+  let valid = false
+  try {
+    valid = await invoke<boolean>('lcsc_check_cookie')
+  } catch {
+    valid = false
+  }
+  lastLcscRequestAt = Date.now()
+  if (valid) return true
+
+  const ok = await ensureLcscLogin()
+  if (!ok) return false
+  try {
+    return await invoke<boolean>('lcsc_check_cookie')
+  } catch {
+    return false
+  } finally {
+    lastLcscRequestAt = Date.now()
+  }
+}
+
+/** 立创查询节流：距上一次联网请求不足间隔时等待，避免批量匹配触发立创限流（302） */
+let lastLcscRequestAt = 0
+async function throttleLcscRequest() {
+  const intervalMs = getLcscIntervalSec() * 1000
+  const wait = lastLcscRequestAt + intervalMs - Date.now()
+  if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+  lastLcscRequestAt = Date.now()
+}
+
 /** 调用立创查询命令；遇到未登录/登录失效时引导登录并自动重试一次 */
 async function invokeLcsc<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
   try {
@@ -182,7 +221,15 @@ async function invokeLcsc<T>(cmd: string, args: Record<string, unknown>): Promis
  * 读取顺序：内存缓存 → 本地 SQLite 缓存（未过期）→ 联网请求立创。
  * 失败时抛出异常，调用方需降级处理（回退手动补建），不要阻塞主流程。
  */
-export async function lcscLookup(partNo: string): Promise<LcscComponent> {
+export interface LcscRequestOptions {
+  /** 是否按设置里的频率限制节流（批量匹配等连续请求场景开启） */
+  throttle?: boolean
+}
+
+export async function lcscLookup(
+  partNo: string,
+  options: LcscRequestOptions = {},
+): Promise<LcscComponent> {
   const key = partNo.trim().toUpperCase()
   if (!key) throw new Error('立创编号为空')
 
@@ -195,6 +242,7 @@ export async function lcscLookup(partNo: string): Promise<LcscComponent> {
     return ensureFiles(cached)
   }
 
+  if (options.throttle) await throttleLcscRequest()
   const d = await invokeLcsc<LcscComponent>('lcsc_lookup', { partNo: key })
   lookupCache.set(key, d)
   void lcscCacheSet('lookup', key, d)
@@ -205,7 +253,11 @@ export async function lcscLookup(partNo: string): Promise<LcscComponent> {
  * 按型号/关键词搜索立创商城，返回候选列表（编号或型号精确匹配者排前）。
  * 读取顺序同 lcscLookup；失败时抛异常。
  */
-export async function lcscSearch(keyword: string, limit = 20): Promise<LcscHit[]> {
+export async function lcscSearch(
+  keyword: string,
+  limit = 20,
+  options: LcscRequestOptions = {},
+): Promise<LcscHit[]> {
   const key = keyword.trim().toUpperCase()
   if (!key) return []
   // 条数影响结果集，与关键词一起作为缓存键
@@ -220,10 +272,80 @@ export async function lcscSearch(keyword: string, limit = 20): Promise<LcscHit[]
     return cached.map(ensureFiles)
   }
 
+  if (options.throttle) await throttleLcscRequest()
   const r = await invokeLcsc<LcscHit[]>('lcsc_search', { keyword: key, limit })
   searchCache.set(ck, r)
   void lcscCacheSet('search', ck, r)
   return r.map(ensureFiles)
+}
+
+/**
+ * 批量按立创编号查询（每批最多 4 个，编号用空格拼在 k 参数里一次查回）。
+ * 返回 编号→结果 映射，并把每个编号的命中与详情分别写入本地缓存，后续单查可直接命中。
+ */
+export async function lcscBatchLookup(
+  codes: string[],
+  options: LcscRequestOptions = {},
+): Promise<Map<string, LcscBatchItem>> {
+  const keys = Array.from(new Set(
+    codes.map(c => (c || '').trim().toUpperCase()).filter(isLcscCode),
+  ))
+  const result = new Map<string, LcscBatchItem>()
+  if (!keys.length) return result
+
+  if (options.throttle) await throttleLcscRequest()
+  const items = await invokeLcsc<LcscBatchItem[]>('lcsc_batch_lookup', { codes: keys })
+  for (const raw of items) {
+    const code = (raw.part_no || '').trim().toUpperCase()
+    if (!code) continue
+    const item: LcscBatchItem = {
+      part_no: code,
+      hit: ensureFiles(raw.hit),
+      component: ensureFiles(raw.component),
+    }
+    result.set(code, item)
+    // 按单个编号落缓存：详情 + 该编号的搜索命中
+    lookupCache.set(code, item.component)
+    void lcscCacheSet('lookup', code, item.component)
+    const searchKey = `${code}|20`
+    const hits = [item.hit]
+    searchCache.set(searchKey, hits)
+    void lcscCacheSet('search', searchKey, hits)
+  }
+  return result
+}
+
+/** 仅查缓存（不联网）：按编号取已缓存的搜索命中与物料详情，未缓存返回 null */
+export async function lcscCachedByCode(
+  partNo: string,
+): Promise<{ hit: LcscHit; component: LcscComponent } | null> {
+  const key = (partNo || '').trim().toUpperCase()
+  if (!key) return null
+
+  const searchKey = `${key}|20`
+  let hits = searchCache.get(searchKey)
+  if (!hits) {
+    const cachedHits = await lcscCacheGet<LcscHit[]>('search', searchKey, TTL_QUERY)
+    if (cachedHits?.length) {
+      searchCache.set(searchKey, cachedHits)
+      hits = cachedHits
+    }
+  }
+  if (!hits?.length) return null
+  // 只认编号精确命中的那条，避免把别的商品当成该编号结果
+  const hit = hits.find(h => (h.part_no || '').trim().toUpperCase() === key)
+  if (!hit) return null
+
+  let component = lookupCache.get(key)
+  if (!component) {
+    const cached = await lcscCacheGet<LcscComponent>('lookup', key, TTL_QUERY)
+    if (cached) {
+      lookupCache.set(key, cached)
+      component = cached
+    }
+  }
+  if (!component) return null
+  return { hit: ensureFiles(hit), component: ensureFiles(component) }
 }
 
 /** 兼容旧缓存：早期抓取的数据没有 files 字段，补齐为空数组 */

@@ -103,6 +103,62 @@ pub async fn lcsc_lookup(app: tauri::AppHandle, part_no: String) -> Result<LcscC
 }
 
 /// 按型号/关键词搜索立创商城，返回候选列表（编号或型号精确匹配者排前）
+/// 批量按立创编号查询结果：编号对应的搜索命中 + 物料详情（同一份数据解析而来）
+#[derive(Serialize)]
+pub struct LcscBatchItem {
+    pub part_no: String,
+    pub hit: LcscHit,
+    pub component: LcscComponent,
+}
+
+/// 批量按立创编号查询（每批最多 4 个，编号用空格拼在 k 参数里一次查回）
+#[tauri::command]
+pub async fn lcsc_batch_lookup(
+    app: tauri::AppHandle,
+    codes: Vec<String>,
+) -> Result<Vec<LcscBatchItem>, String> {
+    let mut wanted: Vec<String> = Vec::new();
+    for raw in codes {
+        let code = raw.trim().to_uppercase();
+        if !is_lcsc_code(&code) || wanted.contains(&code) {
+            continue;
+        }
+        wanted.push(code);
+    }
+    if wanted.is_empty() {
+        return Err("没有有效的立创编号".into());
+    }
+    if wanted.len() > 4 {
+        return Err("一次最多批量查询 4 个立创编号".into());
+    }
+
+    let client = build_client()?;
+    let keyword = wanted.join(" ");
+    let list = fetch_product_list(&client, &app, &keyword).await?;
+
+    let mut items: Vec<LcscBatchItem> = Vec::new();
+    for code in &wanted {
+        for record in list.iter() {
+            let product = record.get("productVO").cloned().unwrap_or(Value::Null);
+            let product_code = html_text(product.get("productCode")).unwrap_or_default();
+            if product_code.to_uppercase() != *code {
+                continue;
+            }
+            let Some(hit) = build_hit(record, &product) else {
+                continue;
+            };
+            let component = build_component(code, record, &product);
+            items.push(LcscBatchItem {
+                part_no: code.clone(),
+                hit,
+                component,
+            });
+            break;
+        }
+    }
+    Ok(items)
+}
+
 #[tauri::command]
 pub async fn lcsc_search(
     app: tauri::AppHandle,
@@ -117,61 +173,15 @@ pub async fn lcsc_search(
     let client = build_client()?;
     let list = fetch_product_list(&client, &app, kw).await?;
 
-    // eprintln!(" list: {:?}",list);
-
     let max = limit.unwrap_or(20).clamp(1, 50);
     let kw_upper = kw.to_uppercase();
     let mut hits: Vec<LcscHit> = Vec::new();
 
     for record in list.iter() {
         let product = record.get("productVO").cloned().unwrap_or(Value::Null);
-        let code = html_text(product.get("productCode")).unwrap_or_default();
-        if code.is_empty() {
-            continue;
+        if let Some(hit) = build_hit(record, &product) {
+            hits.push(hit);
         }
-
-        let params = parse_params(record.get("paramLinkedMap"));
-        let model = html_text(record.get("lightProductModel"))
-            .or_else(|| html_text(product.get("productModel")));
-        let brand = html_text(record.get("lightBrandName"))
-            .or_else(|| html_text(product.get("productGradePlateName")));
-        let category = html_text(record.get("lightCatalogName"))
-            .or_else(|| html_text(product.get("productType")));
-        // 分类编码：用于精确匹配本地分类表的 lcsc_id（比名称模糊匹配可靠）
-        let category_code = html_text(product.get("productTypeCode"));
-        let package = html_text(record.get("lightStandard"))
-            .or_else(|| html_text(product.get("encapsulationModel")))
-            .or_else(|| extract_package(&params));
-
-        let raw_name = html_text(record.get("lightProductName"))
-            .or_else(|| html_text(product.get("productName")));
-        let name = model
-            .clone()
-            .or_else(|| normalize_display_name(raw_name.clone(), category.clone(), &params))
-            .or(raw_name)
-            .unwrap_or_default();
-
-        hits.push(LcscHit {
-            part_no: code,
-            name,
-            model,
-            brand,
-            package,
-            category,
-            category_code,
-            image_url: html_text(product.get("breviaryImageUrl")),
-            stock: product.get("stockNumber").and_then(|v| v.as_i64()),
-            price: product
-                .get("productPriceList")
-                .and_then(|v| v.as_array())
-                .and_then(|a| a.first())
-                .and_then(|p| p.get("productPrice"))
-                .and_then(|v| v.as_f64()),
-            source_url: html_text(product.get("productId"))
-                .map(|id| format!("https://item.szlcsc.com/{}.html", id)),
-            files: parse_files(&product),
-        });
-
         if hits.len() >= max {
             break;
         }
@@ -400,6 +410,56 @@ fn build_component(code: &str, record: &Value, product: &Value) -> LcscComponent
         params,
         files: parse_files(product),
     }
+}
+
+/// 从搜索结果的一条记录构造搜索命中条目（无有效编号返回 None）
+fn build_hit(record: &Value, product: &Value) -> Option<LcscHit> {
+    let code = html_text(product.get("productCode")).unwrap_or_default();
+    if code.is_empty() {
+        return None;
+    }
+
+    let params = parse_params(record.get("paramLinkedMap"));
+    let model = html_text(record.get("lightProductModel"))
+        .or_else(|| html_text(product.get("productModel")));
+    let brand = html_text(record.get("lightBrandName"))
+        .or_else(|| html_text(product.get("productGradePlateName")));
+    let category = html_text(record.get("lightCatalogName"))
+        .or_else(|| html_text(product.get("productType")));
+    // 分类编码：用于精确匹配本地分类表的 lcsc_id（比名称模糊匹配可靠）
+    let category_code = html_text(product.get("productTypeCode"));
+    let package = html_text(record.get("lightStandard"))
+        .or_else(|| html_text(product.get("encapsulationModel")))
+        .or_else(|| extract_package(&params));
+
+    let raw_name = html_text(record.get("lightProductName"))
+        .or_else(|| html_text(product.get("productName")));
+    let name = model
+        .clone()
+        .or_else(|| normalize_display_name(raw_name.clone(), category.clone(), &params))
+        .or(raw_name)
+        .unwrap_or_default();
+
+    Some(LcscHit {
+        part_no: code,
+        name,
+        model,
+        brand,
+        package,
+        category,
+        category_code,
+        image_url: html_text(product.get("breviaryImageUrl")),
+        stock: product.get("stockNumber").and_then(|v| v.as_i64()),
+        price: product
+            .get("productPriceList")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|p| p.get("productPrice"))
+            .and_then(|v| v.as_f64()),
+        source_url: html_text(product.get("productId"))
+            .map(|id| format!("https://item.szlcsc.com/{}.html", id)),
+        files: parse_files(product),
+    })
 }
 
 /// 名称兜底：从商品名中剔除已提取的参数值，避免名称里重复堆参数
