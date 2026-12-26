@@ -34,7 +34,9 @@
 
     <div class="setting-card theme-section">
       <div class="card-head">
-        <span class="card-ico ico-theme"><Palette :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
+        <span class="card-ico ico-theme">
+          <Palette :size="14" style="display: inline-flex; flex-shrink: 0" />
+        </span>
         <span class="card-title">外观主题</span>
       </div>
       <div class="theme-opts-compact">
@@ -52,7 +54,9 @@
 
     <div class="setting-card cache-section">
       <div class="card-head">
-        <span class="card-ico ico-cache"><Database :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
+        <span class="card-ico ico-cache">
+          <Database :size="14" style="display: inline-flex; flex-shrink: 0" />
+        </span>
         <span class="card-title">立创数据缓存</span>
       </div>
       <div class="cache-row">
@@ -66,8 +70,12 @@
 
     <div class="setting-card interval-section">
       <div class="card-head">
-        <span class="card-ico ico-interval"><Timer :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
-        <span class="card-title">立创查询频率限制</span>
+        <span class="card-ico ico-interval">
+          <Timer :size="14" style="display: inline-flex; flex-shrink: 0" />
+        </span>
+        <span class="card-title">立创查询频率限制
+          <span class="lcsc-interval-hint">(作用于导入入库「一键匹配」和 BOM 导入入库)</span>
+        </span>
       </div>
       <div class="lcsc-interval-row">
         <span class="cache-meta">每次请求立创的间隔，默认 {{ DEFAULT_LCSC_INTERVAL_SEC }} 秒</span>
@@ -77,12 +85,13 @@
           <span class="cache-meta">秒 / 次</span>
         </div>
       </div>
-      <p class="lcsc-interval-hint">作用于导入入库「一键匹配」和 BOM 导入入库</p>
     </div>
 
     <div class="setting-card lcsc-section">
       <div class="card-head">
-        <span class="card-ico ico-cookie"><KeyRound :size="14" style="display: inline-flex; flex-shrink: 0" /></span>
+        <span class="card-ico ico-cookie">
+          <KeyRound :size="14" style="display: inline-flex; flex-shrink: 0" />
+        </span>
         <span class="card-title">立创商城 Cookie</span>
       </div>
       <div class="cache-row lcsc-row">

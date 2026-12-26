@@ -89,8 +89,20 @@ export async function matchLcscBatch(
   const total = inputs.length
   const out: LcscMatchOutcome[] = []
 
+  // 进度按「已完成行数」推进：批量阶段查回的行与单行阶段处理完的行都计入，保证只增不减
+  const finished = new Array<boolean>(total).fill(false)
+  let doneCount = 0
+  const markDone = (idx: number) => {
+    if (idx >= 0 && idx < total && !finished[idx]) {
+      finished[idx] = true
+      doneCount++
+    }
+  }
+  const report = (keyword: string) => onProgress?.({ done: doneCount, total, keyword })
+
   // 批量匹配前先确认立创登录态有效；无效则先引导登录，避免匹配到一半被 302 中断
   if (total > 0) {
+    report('检查立创登录状态…')
     const ready = await ensureLcscReady()
     if (!ready) {
       const message = '需要登录立创商城后才能查询'
@@ -106,15 +118,29 @@ export async function matchLcscBatch(
         .map(x => (x.partNo || '').trim().toUpperCase())
         .filter(isLcscCode),
     ))
+    // 每个编号对应的行下标，批量查回后据此推进进度
+    const rowsByCode = new Map<string, number[]>()
+    inputs.forEach((x, idx) => {
+      const c = (x.partNo || '').trim().toUpperCase()
+      if (!isLcscCode(c)) return
+      const list = rowsByCode.get(c)
+      if (list) list.push(idx)
+      else rowsByCode.set(c, [idx])
+    })
     const pending: string[] = []
     for (const c of codes) {
       if (!(await lcscCachedByCode(c))) pending.push(c)
     }
     for (let i = 0; i < pending.length; i += 4) {
       const chunk = pending.slice(i, i + 4)
-      onProgress?.({ done: 0, total, keyword: `批量查询 ${chunk.join(' / ')}` })
+      report(`批量查询 ${chunk.join(' / ')}`)
       try {
-        await lcscBatchLookup(chunk, { throttle: true })
+        const got = await lcscBatchLookup(chunk, { throttle: true })
+        // 本批已查回的编号：对应行直接计入进度（后续单行循环命中缓存，不再联网）
+        for (const c of chunk) {
+          if (!got.has(c)) continue
+          for (const idx of rowsByCode.get(c) || []) markDone(idx)
+        }
       } catch (e: unknown) {
         const message = (e as Error).message || String(e)
         if (message.includes('需要登录立创') || message.includes('立创登录未生效')) {
@@ -125,56 +151,60 @@ export async function matchLcscBatch(
         console.warn('[lcsc] 批量查询失败:', e)
       }
     }
-    if (pending.length) onProgress?.({ done: 0, total, keyword: '' })
+    if (pending.length) report('')
   }
 
   for (let i = 0; i < inputs.length; i++) {
     const kw = (inputs[i].keyword || '').trim()
-    onProgress?.({ done: i, total, keyword: kw || '—' })
+    report(kw || '—')
 
-    // 批量查已命中（或本地缓存已有）：直接生成草稿，不再单查
-    if (options.batchByCode) {
-      const code = (inputs[i].partNo || '').trim().toUpperCase()
-      if (isLcscCode(code)) {
-        const cached = await lcscCachedByCode(code)
-        if (cached) {
-          try {
-            const draft = await buildDraftFromLcsc(cached.component, categories, {
-              price: cached.hit.price,
-            })
-            out.push({
-              status: 'ok',
-              draft,
-              lcsc: cached.component,
-              hit: cached.hit,
-              price: cached.hit.price,
-            })
-            continue
-          } catch (e: unknown) {
-            console.warn('[lcsc] 批量结果生成草稿失败，改用单查:', e)
+    try {
+      // 批量查已命中（或本地缓存已有）：直接生成草稿，不再单查
+      if (options.batchByCode) {
+        const code = (inputs[i].partNo || '').trim().toUpperCase()
+        if (isLcscCode(code)) {
+          const cached = await lcscCachedByCode(code)
+          if (cached) {
+            try {
+              const draft = await buildDraftFromLcsc(cached.component, categories, {
+                price: cached.hit.price,
+              })
+              out.push({
+                status: 'ok',
+                draft,
+                lcsc: cached.component,
+                hit: cached.hit,
+                price: cached.hit.price,
+              })
+              continue
+            } catch (e: unknown) {
+              console.warn('[lcsc] 批量结果生成草稿失败，改用单查:', e)
+            }
           }
         }
       }
-    }
 
-    if (!kw) { out.push({ status: 'no-keyword' }); continue }
+      if (!kw) { out.push({ status: 'no-keyword' }); continue }
 
-    try {
-      const hits = await lcscSearch(kw, 20, { throttle: true })
-      const hit = pickBestHit(hits, kw, inputs[i].partNo)
-      if (!hit) { out.push({ status: 'no-hit' }); continue }
+      try {
+        const hits = await lcscSearch(kw, 20, { throttle: true })
+        const hit = pickBestHit(hits, kw, inputs[i].partNo)
+        if (!hit) { out.push({ status: 'no-hit' }); continue }
 
-      const lcsc = await lcscLookup(hit.part_no, { throttle: true })
-      const draft = await buildDraftFromLcsc(lcsc, categories, { price: hit.price })
-      out.push({ status: 'ok', draft, lcsc, hit, price: hit.price })
-    } catch (e: unknown) {
-      const message = (e as Error).message || String(e)
-      out.push({ status: 'error', message })
-      // 未登录/登录失效：后续行必然同样失败，直接中止避免连续弹框
-      if (message.includes('需要登录立创') || message.includes('立创登录未生效')) {
-        for (let j = i + 1; j < total; j++) out.push({ status: 'error', message })
-        break
+        const lcsc = await lcscLookup(hit.part_no, { throttle: true })
+        const draft = await buildDraftFromLcsc(lcsc, categories, { price: hit.price })
+        out.push({ status: 'ok', draft, lcsc, hit, price: hit.price })
+      } catch (e: unknown) {
+        const message = (e as Error).message || String(e)
+        out.push({ status: 'error', message })
+        // 未登录/登录失效：后续行必然同样失败，直接中止避免连续弹框
+        if (message.includes('需要登录立创') || message.includes('立创登录未生效')) {
+          for (let j = i + 1; j < total; j++) out.push({ status: 'error', message })
+          break
+        }
       }
+    } finally {
+      markDone(i)
     }
   }
 
