@@ -89,7 +89,13 @@ export async function matchLcscBatch(
       const draft = await buildDraftFromLcsc(lcsc, categories, { price: hit.price })
       out.push({ status: 'ok', draft, lcsc, hit, price: hit.price })
     } catch (e: unknown) {
-      out.push({ status: 'error', message: (e as Error).message || String(e) })
+      const message = (e as Error).message || String(e)
+      out.push({ status: 'error', message })
+      // 未登录/登录失效：后续行必然同样失败，直接中止避免连续弹框
+      if (message.includes('需要登录立创') || message.includes('立创登录未生效')) {
+        for (let j = i + 1; j < total; j++) out.push({ status: 'error', message })
+        break
+      }
     }
   }
 

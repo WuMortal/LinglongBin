@@ -11,7 +11,7 @@ use tauri::Manager;
 const SEARCH_URL: &str = "https://so.szlcsc.com/global.html";
 const VERIFY_KEY: &str = "tg09It3*9h";
 const VERIFY_TOKENS: [&str; 4] = ["_xvasu", "_xvtsc", "_xvpfs", "_xvpts"];
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
+pub(crate) const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 /// 立创附件域名：fileTypeVOList 里的 fileUrl 是相对路径（/upload/public/pdf/...），需拼在此域名后
 const ATTA_HOST: &str = "https://atta.szlcsc.com";
 /// 从规格参数中识别封装的键
@@ -80,14 +80,14 @@ pub struct LcscHit {
 
 /// 按立创编号查询物料详情
 #[tauri::command]
-pub async fn lcsc_lookup(part_no: String) -> Result<LcscComponent, String> {
+pub async fn lcsc_lookup(app: tauri::AppHandle, part_no: String) -> Result<LcscComponent, String> {
     let code = part_no.trim().to_uppercase();
     if !is_lcsc_code(&code) {
         return Err("不是有效的立创编号（形如 C17710）".into());
     }
 
     let client = build_client()?;
-    let list = fetch_product_list(&client, &code).await?;
+    let list = fetch_product_list(&client, &app, &code).await?;
     // eprintln!(" list: {:?}",list);
 
     for record in list.iter() {
@@ -104,14 +104,18 @@ pub async fn lcsc_lookup(part_no: String) -> Result<LcscComponent, String> {
 
 /// 按型号/关键词搜索立创商城，返回候选列表（编号或型号精确匹配者排前）
 #[tauri::command]
-pub async fn lcsc_search(keyword: String, limit: Option<usize>) -> Result<Vec<LcscHit>, String> {
+pub async fn lcsc_search(
+    app: tauri::AppHandle,
+    keyword: String,
+    limit: Option<usize>,
+) -> Result<Vec<LcscHit>, String> {
     let kw = keyword.trim();
     if kw.is_empty() {
         return Err("搜索关键词为空".into());
     }
 
     let client = build_client()?;
-    let list = fetch_product_list(&client, kw).await?;
+    let list = fetch_product_list(&client, &app, kw).await?;
 
     // eprintln!(" list: {:?}",list);
 
@@ -190,18 +194,24 @@ pub async fn lcsc_search(keyword: String, limit: Option<usize>) -> Result<Vec<Lc
 fn build_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(UA)
+        // 不自动跟随重定向：需要识别 302 到 passport 登录页，引导用户登录
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
 }
 
 /// 请求立创搜索页并返回商品记录列表（命中反爬验证页时用校验 Cookie 重试一次）
-async fn fetch_product_list(client: &reqwest::Client, keyword: &str) -> Result<Vec<Value>, String> {
+async fn fetch_product_list(
+    client: &reqwest::Client,
+    app: &tauri::AppHandle,
+    keyword: &str,
+) -> Result<Vec<Value>, String> {
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("k", keyword)
         .finish();
     let url = format!("{}?{}", SEARCH_URL, query);
 
-    let mut resp = get(client, &url, None)
+    let mut resp = get(client, &url, crate::lcsc_auth::current_cookie(app))
         .await
         .map_err(|e| format!("请求立创失败: {}", e))?;
 
@@ -220,6 +230,27 @@ async fn fetch_product_list(client: &reqwest::Client, keyword: &str) -> Result<V
             .map_err(|e| format!("重试请求失败: {}", e))?;
     }
 
+    // 302 到 passport.jlc.com：说明需要登录或登录已失效，交由前端引导登录
+    if resp.status().is_redirection() {
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        if location.contains("passport.jlc.com") || location.contains("/login") {
+            return Err(crate::lcsc_auth::AUTH_REQUIRED.into());
+        }
+        return Err(format!(
+            "立创返回重定向 {}",
+            if location.is_empty() {
+                resp.status().to_string()
+            } else {
+                location
+            }
+        ));
+    }
+
     if !resp.status().is_success() {
         return Err(format!("立创返回状态码 {}", resp.status()));
     }
@@ -228,8 +259,21 @@ async fn fetch_product_list(client: &reqwest::Client, keyword: &str) -> Result<V
         .text()
         .await
         .map_err(|e| format!("读取响应失败: {}", e))?;
-    let json_text =
-        extract_next_data(&html).ok_or("未找到 __NEXT_DATA__，立创页面结构可能已变更")?;
+    let json_text = match extract_next_data(&html) {
+        Some(t) => t,
+        None => {
+            // 记录原始响应（截断到 2 万字符，避免单条日志过大），便于排查反爬/页面结构变化
+            const MAX_LOG_CHARS: usize = 20_000;
+            let total = html.chars().count();
+            let preview: String = html.chars().take(MAX_LOG_CHARS).collect();
+            let truncated = if total > MAX_LOG_CHARS { "（已截断）" } else { "" };
+            log::error!(
+                "未找到 __NEXT_DATA__，url={}，响应长度={}，原始响应{}:\n{}",
+                url, total, truncated, preview
+            );
+            return Err("未找到 __NEXT_DATA__，立创页面结构可能已变更".into());
+        }
+    };
     let root: Value = serde_json::from_str(json_text)
         .map_err(|e| format!("解析 __NEXT_DATA__ 失败: {}", e))?;
 

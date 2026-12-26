@@ -61,19 +61,44 @@
         </button>
       </div>
     </div>
+
+    <div class="lcsc-section">
+      <div class="cache-label">
+        <KeyRound :size="13" style="display: inline-flex; flex-shrink: 0" />立创商城 Cookie
+      </div>
+      <div class="cache-row lcsc-row">
+        <span class="cache-meta">{{ lcscCookie ? '已配置，立创查询使用此登录态' : '未配置，查询立创时会被要求登录' }}</span>
+        <div class="lcsc-actions">
+          <button class="btn btn-ghost cache-btn" :disabled="lcscBusy" @click="loginLcsc">
+            {{ lcscBusy ? '等待登录…' : (isMobile ? '粘贴 Cookie' : '登录获取') }}
+          </button>
+          <button v-if="lcscCookie" class="btn btn-ghost cache-btn" :disabled="lcscBusy" @click="editLcscCookie">编辑</button>
+          <button v-if="lcscCookie" class="btn btn-ghost cache-btn" :disabled="lcscBusy" @click="clearLcscCookie">清空</button>
+        </div>
+      </div>
+      <pre v-if="lcscCookie" class="lcsc-cookie-box">{{ lcscCookie }}</pre>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { Cloud, LogOut, Palette, Sun, Moon, HardDrive, Trash2, Database } from 'lucide-vue-next'
+import { Cloud, LogOut, Palette, Sun, Moon, HardDrive, Trash2, Database, KeyRound } from 'lucide-vue-next'
 import { signOut, getSession } from '../lib/auth'
 import { isAuthRequired } from '../lib/appSettings'
 import { activeMode as getActiveMode } from '../lib/storage'
 import { useTheme } from '../composables/useTheme'
 import { lcscCacheClear, lcscCacheCount } from '../lib/lcscCache'
 import { confirm } from '../composables/confirm'
+import { prompt } from '../composables/prompt'
 import { useToast } from '../composables/toast'
+import { getPlatformSync } from '../lib/platform'
+import {
+  lcscGetSavedCookie,
+  lcscSaveCookie,
+  lcscClearCookie,
+  lcscLoginInteractive,
+} from '../lib/lcscApi'
 
 /** embedded：作为 Settings 的子面板嵌入；showProfile：是否渲染账户区（移动端设为 false） */
 withDefaults(defineProps<{ embedded?: boolean; showProfile?: boolean }>(), { showProfile: true })
@@ -98,9 +123,69 @@ const toast = useToast()
 const cacheCount = ref<number | null>(null)
 const clearingCache = ref(false)
 
+const isMobile = getPlatformSync().kind === 'mobile'
+const lcscCookie = ref('')
+const lcscBusy = ref(false)
+
+async function refreshLcscCookie() {
+  try {
+    lcscCookie.value = await lcscGetSavedCookie()
+  } catch (e) {
+    console.error('读取立创 Cookie 失败:', e)
+  }
+}
+
+/** 登录获取：桌面打开应用内登录窗口（支持扫码/账号登录），移动端弹框粘贴 */
+async function loginLcsc() {
+  if (lcscBusy.value) return
+  lcscBusy.value = true
+  try {
+    const ok = await lcscLoginInteractive()
+    if (ok) await refreshLcscCookie()
+  } finally {
+    lcscBusy.value = false
+  }
+}
+
+async function editLcscCookie() {
+  const raw = await prompt({
+    title: '编辑立创 Cookie',
+    content: '粘贴浏览器请求头中的完整 Cookie（需包含 JSESSIONID 与 isLoginCustomerFlag）',
+    placeholder: 'JSESSIONID=...; isLoginCustomerFlag=...; ...',
+    defaultValue: lcscCookie.value,
+    confirmText: '保存',
+  })
+  if (raw === null) return
+  try {
+    await lcscSaveCookie(raw.trim())
+    await refreshLcscCookie()
+    toast.success('立创 Cookie 已保存')
+  } catch (e: unknown) {
+    toast.error('保存失败：' + ((e as Error).message || e))
+  }
+}
+
+async function clearLcscCookie() {
+  const ok = await confirm({
+    title: '清空立创 Cookie？',
+    content: '清空后立创查询需要重新登录。',
+    confirmText: '清空',
+    cancelText: '取消',
+  })
+  if (!ok) return
+  try {
+    await lcscClearCookie()
+    lcscCookie.value = ''
+    toast.success('已清空立创 Cookie')
+  } catch (e: unknown) {
+    toast.error('清空失败：' + ((e as Error).message || e))
+  }
+}
+
 onMounted(() => {
   void refreshData()
   void (async () => { cacheCount.value = await lcscCacheCount() })()
+  void refreshLcscCookie()
 })
 
 /** 清空立创查询缓存（跨重启的本地缓存，删除后下次查询重新联网） */
@@ -292,5 +377,37 @@ async function clearLcscCache() {
   padding: 0 12px;
   font-size: var(--fs-xs);
   flex-shrink: 0;
+}
+
+/* 立创商城 Cookie */
+.lcsc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lcsc-row {
+  flex-wrap: wrap;
+}
+
+.lcsc-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lcsc-cookie-box {
+  margin: 0;
+  max-height: 96px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-bg-2);
+  color: var(--c-text-2);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

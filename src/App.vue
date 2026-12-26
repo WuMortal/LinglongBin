@@ -20,6 +20,7 @@
   </MobileShell>
   <Toast />
   <ConfirmDialog />
+  <PromptDialog />
 </template>
 
 <script setup lang="ts">
@@ -35,6 +36,7 @@ import OnboardingPage from './pages/Onboarding.vue'
 import LoginPage from './pages/Login.vue'
 import Toast from './components/Toast.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import PromptDialog from './components/PromptDialog.vue'
 
 const route = useRoute()
 

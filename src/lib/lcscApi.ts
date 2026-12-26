@@ -1,5 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { lcscCacheGet, lcscCacheSet } from './lcscCache'
+import { getPlatformSync } from './platform'
+import { confirm } from '@/composables/confirm'
+import { prompt } from '@/composables/prompt'
+import { useToast } from '@/composables/toast'
 
 /** 立创物料附件（数据手册 / 认证资料 / 行业资讯），一个物料可有多个 */
 export interface LcscFile {
@@ -63,6 +67,116 @@ const TTL_IMAGE = 90 * 24 * 60 * 60 * 1000
 const lookupCache = new Map<string, LcscComponent>()
 const searchCache = new Map<string, LcscHit[]>()
 
+const isMobile = getPlatformSync().kind === 'mobile'
+/** Rust 侧检测到 302 到立创登录页时返回的错误标记 */
+const AUTH_REQUIRED_MARK = 'LCSC_AUTH_REQUIRED'
+
+let loginTask: Promise<boolean> | null = null
+
+function errText(e: unknown): string {
+  return (e as { message?: string })?.message ?? String(e)
+}
+
+/** 执行一次立创登录（桌面端应用内登录窗口，移动端弹框粘贴 Cookie），成功后返回 true */
+async function doLcscLogin(): Promise<boolean> {
+  const toast = useToast()
+
+  if (isMobile) {
+    const cookie = await prompt({
+      title: '粘贴立创 Cookie',
+      content: '在浏览器登录立创商城后，打开开发者工具，从任意 szlcsc.com 请求的请求头中复制 Cookie 完整内容',
+      placeholder: 'JSESSIONID=...; isLoginCustomerFlag=...; ...',
+      confirmText: '保存',
+    })
+    if (!cookie || !cookie.trim()) return false
+    try {
+      await invoke('lcsc_save_cookie', { cookie: cookie.trim() })
+      toast.success('立创登录信息已保存')
+      return true
+    } catch (e) {
+      toast.error(`保存失败：${errText(e)}`)
+      return false
+    }
+  }
+
+  try {
+    await invoke('lcsc_login')
+    toast.success('立创登录成功')
+    return true
+  } catch (e) {
+    const msg = errText(e)
+    if (!msg.includes('已取消登录')) toast.error(`登录失败：${msg}`)
+    return false
+  }
+}
+
+/** 引导用户登录立创并保存 Cookie（带确认弹框，供查询遇到 302 时使用） */
+async function ensureLcscLogin(): Promise<boolean> {
+  if (loginTask) return loginTask
+
+  loginTask = (async () => {
+    const ok = await confirm({
+      title: '需要登录立创商城',
+      content: isMobile
+        ? '立创商城查询需要登录后才能使用。请先在浏览器登录立创，再复制请求头中的 Cookie 完整内容粘贴到此处。'
+        : '立创商城查询需要登录后才能使用。将打开立创登录窗口，登录成功后自动保存登录状态。',
+      confirmText: isMobile ? '粘贴 Cookie' : '去登录',
+      cancelText: '取消',
+    })
+    if (!ok) return false
+    return doLcscLogin()
+  })().finally(() => {
+    loginTask = null
+  })
+
+  return loginTask
+}
+
+/** 设置页主动登录（无确认弹框） */
+export function lcscLoginInteractive(): Promise<boolean> {
+  if (loginTask) return loginTask
+  loginTask = doLcscLogin().finally(() => {
+    loginTask = null
+  })
+  return loginTask
+}
+
+/** 读取已保存的立创 Cookie（未配置返回空字符串） */
+export async function lcscGetSavedCookie(): Promise<string> {
+  return (await invoke<string | null>('lcsc_get_cookie')) ?? ''
+}
+
+/** 保存手动粘贴的 Cookie（校验登录字段） */
+export async function lcscSaveCookie(cookie: string): Promise<void> {
+  await invoke('lcsc_save_cookie', { cookie })
+}
+
+/** 清空已保存的立创 Cookie */
+export async function lcscClearCookie(): Promise<void> {
+  await invoke('lcsc_clear_cookie')
+}
+
+/** 调用立创查询命令；遇到未登录/登录失效时引导登录并自动重试一次 */
+async function invokeLcsc<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    if (!errText(e).includes(AUTH_REQUIRED_MARK)) throw e
+  }
+
+  const loggedIn = await ensureLcscLogin()
+  if (!loggedIn) throw new Error('需要登录立创商城后才能查询')
+
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    if (errText(e).includes(AUTH_REQUIRED_MARK)) {
+      throw new Error('立创登录未生效或已失效，请重新登录')
+    }
+    throw e
+  }
+}
+
 /**
  * 按立创编号查询物料详情。
  * 读取顺序：内存缓存 → 本地 SQLite 缓存（未过期）→ 联网请求立创。
@@ -81,7 +195,7 @@ export async function lcscLookup(partNo: string): Promise<LcscComponent> {
     return ensureFiles(cached)
   }
 
-  const d = await invoke<LcscComponent>('lcsc_lookup', { partNo: key })
+  const d = await invokeLcsc<LcscComponent>('lcsc_lookup', { partNo: key })
   lookupCache.set(key, d)
   void lcscCacheSet('lookup', key, d)
   return ensureFiles(d)
@@ -106,7 +220,7 @@ export async function lcscSearch(keyword: string, limit = 20): Promise<LcscHit[]
     return cached.map(ensureFiles)
   }
 
-  const r = await invoke<LcscHit[]>('lcsc_search', { keyword: key, limit })
+  const r = await invokeLcsc<LcscHit[]>('lcsc_search', { keyword: key, limit })
   searchCache.set(ck, r)
   void lcscCacheSet('search', ck, r)
   return r.map(ensureFiles)

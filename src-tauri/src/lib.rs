@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use tauri::Manager;
 
 mod lcsc;
+mod lcsc_auth;
 mod scheduler;
 mod update;
 
@@ -148,6 +149,15 @@ fn walk_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                // 默认输出到控制台 + 应用日志目录（Android 上控制台输出映射到 logcat）
+                .max_file_size(5 * 1024 * 1024)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(5))
+                .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -169,7 +179,11 @@ pub fn run() {
             update::download_android_update,
             lcsc::lcsc_lookup,
             lcsc::lcsc_search,
-            lcsc::lcsc_fetch_image
+            lcsc::lcsc_fetch_image,
+            lcsc_auth::lcsc_login,
+            lcsc_auth::lcsc_save_cookie,
+            lcsc_auth::lcsc_get_cookie,
+            lcsc_auth::lcsc_clear_cookie
         ])
         .setup(|app| {
             // 定时任务调度器：读取 sys.db 中的 cron 规则，到点向前端 emit "job-run"
