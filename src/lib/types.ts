@@ -373,6 +373,8 @@ export interface LabelSheetLayout {
   scale_fix: number
   /** 打印辅助线（裁切用） */
   guides: boolean
+  /** 辅助线打满整页：标签没有物料（空格子）时也打印辅助线；false 时只画有物料的标签 */
+  guides_full_page?: boolean
   /** 自动铺满整页：自动算 列×行、居中、偏移 0/0，与手动排版互斥 */
   auto_fill?: boolean
 }

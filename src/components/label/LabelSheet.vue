@@ -1,7 +1,7 @@
 <template>
   <div class="pv-paper" :style="paperStyle">
     <div class="pv-sheet" :class="{ guides: template.layout.guides }" :style="sheetStyle">
-      <div v-for="i in labelCount" :key="i" class="pv-label" :style="labelStyle">
+      <div v-for="i in labelCount" :key="i" class="pv-label" :class="{ guide: hasGuide(i - 1) }" :style="labelStyle">
         <template v-for="b in itemOf(i - 1).blocks" :key="b.id">
           <div v-if="labelVisible(b, itemOf(i - 1).data)" class="pv-blk" :style="pvBlkStyle(b, itemOf(i - 1).data)">{{ labelValue(b, itemOf(i - 1).data) }}</div>
         </template>
@@ -81,6 +81,21 @@ function itemOf(i: number): { data: Record<string, string>; blocks: LabelBlock[]
   return props.items[i] ?? { data: {}, blocks: [] }
 }
 
+/**
+ * 该标签是否画裁切辅助线：
+ * - 未开启「打印辅助线」：都不画；
+ * - 开启「打满整页」：整页每个格子都画（含没有物料的空格子）；
+ * - 否则按行判断：该行只要有一个标签有物料，整行都画辅助线（避免一行只画半截虚线），
+ *   完全没有物料的行不画。
+ */
+function hasGuide(i: number): boolean {
+  if (!L.value.guides) return false
+  if (L.value.guides_full_page) return true
+  const cols = Math.max(1, Math.round(L.value.cols))
+  const rowStart = Math.floor(i / cols) * cols
+  return props.items.length > rowStart
+}
+
 /** 块在标签里的实际取值（固定文本 / 字段值；缺值回退到字段名） */
 function labelValue(b: LabelBlock, data: Record<string, string>): string {
   if (b.type === 'text') return b.text || ''
@@ -157,7 +172,7 @@ function pvBlkStyle(b: LabelBlock, data: Record<string, string>) {
 
 /* 辅助线只画每个标签的裁切虚线；不画整张贴纸的外框 ——
    网格一旦超出贴纸配置尺寸，这个框会悬在标签中间，看起来像个莫名的居中框 */
-.pv-sheet.guides .pv-label { outline: 0.5px dashed #ccc; }
+.pv-sheet.guides .pv-label.guide { outline: 0.5px dashed #ccc; }
 
 /*
  * 注意：本 style 块没有 scoped，选择器本身已是全局的，不能套 :global()。

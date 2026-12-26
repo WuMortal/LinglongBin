@@ -172,13 +172,19 @@
                 <span>比例校正</span>
                 <input v-model.number="draft.layout.scale_fix" type="number" step="0.001" />
               </label>
-              <label class="f f-check">
+              <div class="f f-check f-check-wide">
                 <label><input type="checkbox" v-model="draft.layout.guides" /> 打印辅助线</label>
-              </label>
+                <label title="开启后，标签没有物料（空格子）时也打印辅助线，整页铺满；关闭时按行画（该行有物料才画整行）">
+                  <input type="checkbox" v-model="draft.layout.guides_full_page" :disabled="!draft.layout.guides" />
+                  打满整页
+                  <span class="tag">?</span>
+                </label>
+              </div>
             </div>
             <p class="tip">标签直接排在整张纸上（不再有独立的「贴纸」层）：纸张尺寸减去留白，再按标签尺寸与间距
               自动算出每页最大可容纳的「列 × 行」，无需手填；偏移 X / Y 用于校准打印机偏差。
-              比例校正 = 100 ÷ 实测基准条长度；打印时选「实际大小 / 100%」，关闭页眉页脚。</p>
+              比例校正 = 100 ÷ 实测基准条长度；打印时选「实际大小 / 100%」，关闭页眉页脚。
+              辅助线默认按行画（该行有物料就整行画，没有物料的行不画），勾选「打满整页」后标签没有物料时也打印辅助线。</p>
           </details>
         </div>
       </section>
@@ -944,7 +950,12 @@ summary.sec-title {
   flex-direction: row;
   align-items: center;
   gap: 14px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+/* 横跨整行，避免复选框组被窄列挤到换行 */
+.f-check-wide {
+  grid-column: 1 / -1;
 }
 
 .f-check label {
@@ -953,6 +964,7 @@ summary.sec-title {
   gap: 5px;
   font-size: var(--fs-xs);
   color: var(--c-text-2);
+  white-space: nowrap;
 }
 
 .req {
@@ -1175,7 +1187,7 @@ summary.sec-title {
 }
 
 /* 打印辅助线（裁切用）：只画单个标签的虚线，不画贴纸整张外框 */
-.pv-sheet.guides .pv-label {
+.pv-sheet.guides .pv-label.guide {
   outline: 0.5px dashed #ccc;
 }
 

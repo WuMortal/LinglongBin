@@ -14,7 +14,7 @@ export function DEFAULT_LABEL_LAYOUT(): LabelSheetLayout {
     cols: 3, rows: 8,
     pad: 3, gap_w: 5, gap_h: 2,
     pos_mode: 'center', off_x: 0, off_y: 0,
-    scale_fix: 1, guides: false, auto_fill: false,
+    scale_fix: 1, guides: false, guides_full_page: false, auto_fill: false,
   }
 }
 
