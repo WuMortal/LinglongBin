@@ -1023,7 +1023,11 @@ export class SqliteStore implements DataStore {
       where.push(`c.category_id in (${categoryIds.map(() => '?').join(',')})`)
       params.push(...categoryIds)
     }
-    if (location) { where.push('c.location = ?'); params.push(location) }
+    if (location) {
+      // 库位可多选（多个库位用「、」连接）：按单个库位筛选时匹配其中任意一个
+      where.push('(c.location = ? or c.location like ? or c.location like ? or c.location like ?)')
+      params.push(location, `${location}、%`, `%、${location}`, `%、${location}、%`)
+    }
     if (search && search.trim()) {
       // 多商品查询：空格 / 逗号分隔多个词，任一词命中即返回（词间 OR），如一次查 C123,C456
       const kws = search.trim().split(/[\s,，]+/).filter(Boolean)
@@ -1070,7 +1074,11 @@ export class SqliteStore implements DataStore {
       where.push(`c.category_id in (${categoryIds.map(() => '?').join(',')})`)
       params.push(...categoryIds)
     }
-    if (location) { where.push('c.location = ?'); params.push(location) }
+    if (location) {
+      // 库位可多选（多个库位用「、」连接）：按单个库位筛选时匹配其中任意一个
+      where.push('(c.location = ? or c.location like ? or c.location like ? or c.location like ?)')
+      params.push(location, `${location}、%`, `%、${location}`, `%、${location}、%`)
+    }
     if (search && search.trim()) {
       // 多商品查询：空格 / 逗号分隔多个词，任一词命中即返回（词间 OR），如一次查 C123,C456
       const kws = search.trim().split(/[\s,，]+/).filter(Boolean)

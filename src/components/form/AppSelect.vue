@@ -64,7 +64,13 @@ function chooseCreate() {
   const val = search.value.trim()
   if (!val) return
   emit('create', val)
-  emit('update:modelValue', val)
+  if (props.multiple) {
+    const arr = Array.isArray(props.modelValue) ? [...(props.modelValue as unknown[])] : []
+    if (!arr.includes(val)) arr.push(val)
+    emit('update:modelValue', arr)
+  } else {
+    emit('update:modelValue', val)
+  }
   search.value = ''
   if (!props.multiple) open.value = false
 }

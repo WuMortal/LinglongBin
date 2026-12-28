@@ -260,7 +260,15 @@ export class SupabaseStore implements DataStore {
       .is('deleted_at', null).order('created_at', { ascending: false })
     if (categoryId) q = q.eq('category_id', categoryId)
     else if (categoryIds && categoryIds.length) q = q.in('category_id', categoryIds)
-    if (location) q = q.eq('location', location)
+    // 库位可多选（多个库位用「、」连接）：按单个库位筛选时匹配其中任意一个
+    if (location) {
+      q = q.or([
+        `location.eq.${location}`,
+        `location.like.${location}、%`,
+        `location.like.%、${location}`,
+        `location.like.%、${location}、%`,
+      ].join(','))
+    }
     if (search && search.trim()) {
       // 多商品查询：空格 / 逗号分隔多个词，任一词命中即返回。
       // 注意多个 .or() 会被 PostgREST AND 组合，必须拼成单条 or（内全为 OR）
@@ -310,7 +318,15 @@ export class SupabaseStore implements DataStore {
         q = q.eq(`mp${i}.param_key`, k).eq(`mp${i}.value`, String(v))
       })
     }
-    if (location) q = q.eq('location', location)
+    // 库位可多选（多个库位用「、」连接）：按单个库位筛选时匹配其中任意一个
+    if (location) {
+      q = q.or([
+        `location.eq.${location}`,
+        `location.like.${location}、%`,
+        `location.like.%、${location}`,
+        `location.like.%、${location}、%`,
+      ].join(','))
+    }
     const { count, error } = await q
     if (error) throw error
     return count ?? 0
